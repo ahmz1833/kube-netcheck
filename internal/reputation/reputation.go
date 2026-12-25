@@ -39,6 +39,8 @@ type source struct {
 	provider
 }
 
+func (s source) key() string { return s.name + "/" + s.list }
+
 type Prober struct {
 	cfg     config.Reputation
 	metrics *metrics.Metrics
@@ -53,7 +55,7 @@ type state struct {
 	client    *http.Client
 	available bool
 	ip        netip.Addr
-	checked   time.Time
+	checked   map[string]time.Time
 }
 
 func New(cfg config.Reputation, families []config.Family, node string, m *metrics.Metrics) *Prober {
@@ -118,10 +120,7 @@ func (p *Prober) run(ctx context.Context, s *state) {
 	if ip != s.ip {
 		p.replaceIP(s, ip)
 	}
-	if time.Since(s.checked) >= p.cfg.CheckInterval {
-		s.checked = time.Now()
-		p.checkAll(ctx, s)
-	}
+	p.checkDue(ctx, s)
 }
 
 // markNeverChecked exports zeros so that alerts also cover checks that never succeed.
@@ -151,7 +150,7 @@ func (p *Prober) replaceIP(s *state, ip netip.Addr) {
 		p.metrics.EgressIP.DeletePartialMatch(prometheus.Labels{"family": family})
 		p.resetReputation(s)
 	}
-	s.ip, s.checked = ip, time.Time{}
+	s.ip, s.checked = ip, map[string]time.Time{}
 	p.metrics.EgressIP.WithLabelValues(family, ip.String()).Set(1)
 	if len(s.expected) > 0 {
 		ok := slices.ContainsFunc(s.expected, func(r config.Range) bool { return r.Contains(ip) })
@@ -159,9 +158,10 @@ func (p *Prober) replaceIP(s *state, ip netip.Addr) {
 	}
 }
 
-func (p *Prober) checkAll(ctx context.Context, s *state) {
+// checkDue records only successes, so a failed check is retried at the next lookup.
+func (p *Prober) checkDue(ctx context.Context, s *state) {
 	for _, src := range p.sources {
-		if !src.supports(s.family) {
+		if !src.supports(s.family) || time.Since(s.checked[src.key()]) < p.cfg.CheckInterval {
 			continue
 		}
 		o, err := src.check(ctx, s.ip)
@@ -169,6 +169,7 @@ func (p *Prober) checkAll(ctx context.Context, s *state) {
 			slog.Warn("reputation check failed", "family", s.family, "provider", src.name, "list", src.list, "error", err)
 			continue
 		}
+		s.checked[src.key()] = time.Now()
 		labels := []string{string(s.family), src.name, src.list}
 		p.metrics.ReputationSuccess.WithLabelValues(labels...).SetToCurrentTime()
 		for category, listed := range o.listed {

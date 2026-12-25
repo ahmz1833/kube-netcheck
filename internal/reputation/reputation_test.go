@@ -125,6 +125,11 @@ func TestRunRechecksWhenTheIPChanges(t *testing.T) {
 	if n := testutil.CollectAndCount(m.ReputationListed); n != 0 || success() != 0 {
 		t.Error("the old IP's reputation is still reported for the new one")
 	}
+	fake.err = nil
+	p.run(t.Context(), s)
+	if fake.calls != 3 || success() == 0 {
+		t.Errorf("a failed check was not retried: calls = %d, success = %v", fake.calls, success())
+	}
 	if n := testutil.CollectAndCount(m.EgressIP); n != 1 {
 		t.Errorf("%d egress IPs exported, want 1", n)
 	}
