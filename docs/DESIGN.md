@@ -8,11 +8,11 @@
 cmd/kube-netcheck/        flags, wiring, shutdown
 internal/
   config/                 YAML schema, defaults, validation
-  schedule/               jittered interval runner shared by all modules
+  schedule/  netutil/     jittered intervals; routes and address families
   discovery/              pod watch -> peers
-  server/                 /metrics, /healthz, /readyz, /ping, UDP echo
+  server/  echo/          /metrics, /healthz, /readyz, /ping; UDP echo
   metrics/                collectors and series cleanup
-  mesh/                   udp, tcp, http, icmp, mtu, bandwidth
+  mesh/  bandwidth/       udp, tcp, http, icmp, mtu; throughput
   dns/  endpoints/  reputation/
 charts/kube-netcheck/
   Chart.yaml  values.yaml  values.schema.json  README.md
@@ -21,7 +21,7 @@ charts/kube-netcheck/
 test/
   rules/                  promtool alert tests
   e2e/                    kind: kindnet, Calico, Cilium
-docs/                     DESIGN, METRICS, ALERTS, RELEASING
+docs/                     DESIGN, ALERTS, RELEASING
 .github/                  ci, nightly, release, issue forms, PR template, dependabot
 Dockerfile  Makefile  CHANGELOG.md  CONTRIBUTING.md  SECURITY.md  CODE_OF_CONDUCT.md  LICENSE
 ```
