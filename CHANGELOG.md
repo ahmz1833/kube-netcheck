@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.0 (2026-12-25)
+
+
+### Features
+
+* add the Helm chart and alert rules ([105ec1a](https://github.com/ahmz1833/kube-netcheck/commit/105ec1a2ba079b78dc572acc6da05a04a9447195))
+* add the prober ([b70c7b4](https://github.com/ahmz1833/kube-netcheck/commit/b70c7b484d6c508e5296123accb71fdd0fae8817))
+
+
+### Fixes
+
+* **bandwidth:** keep tests exclusive and limited to peers ([5af39c9](https://github.com/ahmz1833/kube-netcheck/commit/5af39c9e6aa7cd768e8bc8ea5b29cc1208f67431))
+* **endpoints:** check every redirect hop and drop guessed IP versions ([48d7f04](https://github.com/ahmz1833/kube-netcheck/commit/48d7f0438455caf62efb1e7f16653e5ec5ef108e))
+* **mesh:** report IPv6 packet-too-big and stop probes on shutdown ([719f1a0](https://github.com/ahmz1833/kube-netcheck/commit/719f1a0055b00a2ae4d81cad919bab9471cf39e1))
+* **reputation:** retry failed checks at the next IP lookup ([78f2c11](https://github.com/ahmz1833/kube-netcheck/commit/78f2c11cfbb5c2e41ce6f0d30190f757d95e449c))
+* require patched Go and x/net releases ([d4e9e36](https://github.com/ahmz1833/kube-netcheck/commit/d4e9e36a2ffe78ec704deadf7b33902883485fe8))
