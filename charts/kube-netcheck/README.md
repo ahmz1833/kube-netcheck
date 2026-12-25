@@ -14,7 +14,7 @@ helm upgrade --install netcheck oci://ghcr.io/ahmz1833/charts/kube-netcheck \
 kubectl -n netcheck get daemonsets,pods
 ```
 
-Keep TCP and UDP port 19427 free on each host. The prober binds both transports even when UDP probing is disabled. Allow TCP and, for UDP probes or UDP MTU checks, UDP between peers. Allow ICMP echo when configured. Restrict access to trusted cluster nodes, pods and metrics scrapers. The TCP port also exposes unauthenticated metrics and health endpoints. The chart creates a headless Service for each enabled mode and no NetworkPolicy.
+Keep TCP and UDP port 19427 free on each host. The prober binds both transports even when UDP probing is disabled. Allow TCP and, for UDP probes or UDP MTU checks, UDP between peers. Allow ICMP echo when configured. Restrict access to trusted cluster nodes, pods and metrics scrapers. The TCP port also exposes unauthenticated metrics and health endpoints. In node mode it listens only on the node’s IP, so `kubectl port-forward` works for pod-mode probers but not for node-mode ones; query `http://<node IP>:19427/metrics` from the node itself or another cluster node instead. The chart creates a headless Service for each enabled mode and no NetworkPolicy.
 
 The release ServiceAccount needs `get`, `list` and `watch` on pods in its namespace. The chart grants these permissions by default. To supply your own account and permissions, set `serviceAccount.create: false`, `serviceAccount.name` and `rbac.create: false`.
 
