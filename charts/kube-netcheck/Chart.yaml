@@ -2,8 +2,8 @@ apiVersion: v2
 name: kube-netcheck
 description: Probe Kubernetes node and pod connectivity, DNS, endpoints and egress IP reputation.
 type: application
-version: 0.0.0 # x-release-please-version
-appVersion: "0.0.0" # x-release-please-version
+version: 0.1.0 # x-release-please-version
+appVersion: "0.1.0" # x-release-please-version
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/ahmz1833/kube-netcheck
 sources:
