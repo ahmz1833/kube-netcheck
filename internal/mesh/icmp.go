@@ -34,6 +34,7 @@ func probeICMP(ctx context.Context, _ *link, target netip.AddrPort) (time.Durati
 		return 0, err
 	}
 	defer conn.Close()
+	defer closeOnDone(ctx, conn)()
 
 	wait := time.Second
 	if deadline, ok := ctx.Deadline(); ok {

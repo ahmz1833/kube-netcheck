@@ -67,6 +67,7 @@ func (m *Mesh) compareSizes(ctx context.Context, target netip.AddrPort, size int
 		return 0, 0, err
 	}
 	defer conn.Close()
+	defer closeOnDone(ctx, conn)()
 
 	if size == 0 {
 		size = min(routeMTU, maxIPv4Packet) - headers(target.Addr())
@@ -156,6 +157,11 @@ func noFragment(conn net.Conn, target netip.Addr, dialErr error) (net.Conn, int,
 		}
 		if sockErr = unix.SetsockoptInt(int(fd), level, discover, probe); sockErr == nil {
 			mtu, sockErr = unix.GetsockoptInt(int(fd), level, get)
+		}
+		// Without it, IPv6 ICMP sockets never report "packet too big" and every such path
+		// would look like a blackhole.
+		if sockErr == nil && level == unix.IPPROTO_IPV6 {
+			sockErr = unix.SetsockoptInt(int(fd), level, unix.IPV6_RECVERR, 1)
 		}
 	})
 	if err := errors.Join(err, sockErr); err != nil {

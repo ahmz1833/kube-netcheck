@@ -17,6 +17,9 @@ var errNoReply = errors.New("no reply")
 // probeUDP sends a burst and returns the median round trip.
 func (m *Mesh) probeUDP(ctx context.Context, l *link, target netip.AddrPort) (time.Duration, error) {
 	rtts, sent, err := burst(ctx, target, m.cfg.UDP.BurstCount, m.cfg.UDP.PayloadSize, m.cfg.UDP.BurstSpacing, m.cfg.Timeout)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return 0, ctx.Err()
+	}
 
 	labels := []string{l.node, string(l.family)}
 	m.metrics.PacketsSent.WithLabelValues(labels...).Add(float64(sent))
@@ -40,6 +43,7 @@ func burst(ctx context.Context, target netip.AddrPort, count, size int, spacing,
 		return nil, count, err
 	}
 	defer conn.Close()
+	defer closeOnDone(ctx, conn)()
 
 	run := rand.Uint64()
 	start := time.Now()
