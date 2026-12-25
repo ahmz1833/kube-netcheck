@@ -1,0 +1,341 @@
+nameOverride: ""
+fullnameOverride: ""
+clusterDomain: cluster.local
+
+image:
+  repository: ghcr.io/ahmz1833/kube-netcheck
+  tag: "" # appVersion
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+rbac:
+  create: true # Role: get/list/watch pods in the release namespace
+
+# HTTP, TCP and UDP share this port. Node mode needs it open between all nodes.
+port: 19427
+logLevel: info
+
+# Applied to both DaemonSets; each mode may override any key.
+daemonset:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 64Mi}
+  nodeSelector:
+    kubernetes.io/os: linux
+    kubernetes.io/arch: amd64
+  # Untolerated nodes would be blind spots in the mesh.
+  tolerations:
+    - operator: Exists
+  affinity: {}
+  priorityClassName: ""
+  podLabels: {}
+  podAnnotations: {}
+  extraEnv: []
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 1}
+
+modes:
+  node: # host network: underlay, firewall, node egress
+    enabled: true
+    port: null
+  pod: # pod network: CNI overlay, service routing, masquerade
+    enabled: true
+    port: null
+
+# Intervals are jittered and may not exceed 1h, except mesh.bandwidth (24h).
+# runIn is node, pod or both; a disabled mode is skipped.
+
+# Mesh, endpoint and egress checks run once per IP version that exists on both ends.
+ipFamilies: [ipv4, ipv6]
+
+mesh:
+  enabled: true
+  runIn: both
+  interval: 30s
+  timeout: 3s
+  protocols: [udp, tcp, http, icmp]
+  maxPeers: 0 # 0 probes every peer; otherwise a stable subset per node
+  udp:
+    burstCount: 10
+    burstSpacing: 20ms
+    payloadSize: 64
+  mtu:
+    enabled: true
+    interval: 60s
+    protocol: udp # udp | icmp; icmp replies are full size, so a failure has no direction
+    # auto is the largest payload the route to the peer allows. Numbers are payload
+    # bytes: subtract 28 (IPv4) or 48 (IPv6) from the MTU.
+    payloadSizes: [auto]
+  # Off by default: it saturates links and costs traffic. Each run sends up to maxBytes
+  # to every peer. A test needs both nodes idle, so the two directions of a pair never overlap.
+  bandwidth:
+    enabled: false
+    runIn: node # node | pod, not both: they would compete for the same link
+    interval: 1h # up to 24h
+    duration: 5s # the first second is warm-up and not measured
+    maxBytes: 250M # ends the test early; too low a cap understates fast or distant links
+    streams: 4
+
+dns:
+  enabled: true
+  interval: 30s
+  timeout: 3s
+  poisonedCidrs:
+    - 10.10.34.0/23
+  # Maps are keyed by name so an override can change one entry; null removes it.
+  resolvers:
+    # An empty address reads /etc/resolv.conf and counts as cluster DNS in alerts.
+    cluster-default: {address: "", protocol: udp, runIn: both}
+    # cloudflare: {address: "1.1.1.1:53", protocol: udp, runIn: node}
+  queries:
+    kubernetes:
+      name: "kubernetes.default.svc.{{ .Values.clusterDomain }}."
+      types: [auto] # auto is A or AAAA, matching the cluster's primary IP version
+      checkPoisoning: false # service CIDRs may overlap poisonedCidrs
+    public:
+      name: www.youtube.com. # commonly censored, so it exercises poisoning detection
+      types: [A, AAAA]
+      checkPoisoning: true
+      # expect: ["192.0.2.0/24"]   every answer must match an IP or CIDR
+      # resolvers: [cluster-default]   default: all
+      # runIn: both
+
+endpoints:
+  enabled: true
+  interval: 30s
+  timeout: 5s
+  targets: {}
+    # ingress:
+    #   type: http
+    #   url: https://app.example.com/healthz
+    #   expectedStatus: [200]
+    #   expectedBodyRegex: ""
+    #   headers: {}
+    #   followRedirects: false
+    #   tlsCheck: true
+    #   runIn: both
+    #   alerts: # replaces the levels of alerts.groups.endpoints rules for this target
+    #     down: {critical: {threshold: 0.5, for: 2m}}
+    #     tlsExpiry: {warning: {days: 30, for: 1h}}
+    # registry:
+    #   type: tcp
+    #   address: registry.example.com:443
+
+# Off by default: it discloses node IPs to third parties. Runs in node mode only.
+reputation:
+  enabled: false
+  ipLookupInterval: 10m
+  checkInterval: 1h # also runs when the IP changes
+  timeout: 10s
+  ipLookupUrls: # tried in order, connecting over the IP version being looked up
+    ipv4:
+      - https://api.ip.sb/ip
+      - https://v4.ident.me
+      - https://checkip.amazonaws.com
+    ipv6:
+      - https://api.ip.sb/ip
+      - https://v6.ident.me
+      - https://api64.ipify.org
+  expectedIps: {} # node name: [ip or CIDR]; only IP versions listed for a node are compared
+  providers:
+    dnsbl:
+      enabled: true
+      # Spamhaus refuses large public resolvers; "" uses the cluster resolver.
+      resolver: ""
+      zones:
+        spamhaus:
+          zone: zen.spamhaus.org
+          # Ranges may not overlap. Other 127.0.0.0/8 answers are listings; 127.255.255.0/24
+          # and anything outside 127.0.0.0/8 are failed checks.
+          categories:
+            policy: [127.0.0.10/32, 127.0.0.11/32]
+        spamcop:
+          zone: bl.spamcop.net
+          ipFamilies: [ipv4]
+    http: {}
+      # abuseipdb:
+      #   enabled: true
+      #   url: "https://api.abuseipdb.com/api/v2/check?ipAddress={ip}"
+      #   headers: {Accept: application/json}
+      #   secretHeaders: {Key: {secretName: abuseipdb, secretKey: api-key}}
+      #   scorePath: data.abuseConfidenceScore
+      #   listedAbove: 50
+
+# Needs the matching operator's CRDs.
+scrape:
+  enabled: false
+  format: servicemonitor # servicemonitor | vmservicescrape
+  interval: 30s
+  scrapeTimeout: 10s
+  extraLabels: {}
+  relabelings: []
+  metricRelabelings: []
+
+# Needs the matching operator's CRDs.
+alerts:
+  enabled: false
+  format: prometheusrule # prometheusrule | vmrule
+  namespace: ""
+  extraLabels: {} # on the rule object, for ruleSelector
+  ruleLabels: {} # on every alert
+  ruleAnnotations: {}
+  runbookUrl: "" # base URL; the alert name is appended
+  evaluationInterval: ""
+
+  selectors:
+    global: "" # e.g. cluster="prod"
+    nodeExporter: job="node-exporter"
+    kubeStateMetrics: job="kube-state-metrics"
+    coredns: job=~"coredns|kube-dns"
+    workloadNamespaces: namespace=~".+"
+
+  # levels are keyed by severity, so any severity name works; null removes a level.
+  groups:
+    mesh:
+      enabled: true
+      rules:
+        # minPeers: with fewer failing peers the culprit is ambiguous, so only
+        # pairUnreachable fires.
+        targetUnreachable: # unreachable from this share of peers on every non-ICMP protocol
+          enabled: true
+          levels: {critical: {threshold: 0.5, minPeers: 2, for: 3m}}
+        sourceIsolated: # cannot reach this share of peers
+          enabled: true
+          levels: {critical: {threshold: 0.5, minPeers: 2, for: 3m}}
+        pairUnreachable: # suppressed while either alert above explains it
+          enabled: true
+          levels: {warning: {for: 5m}}
+        protocolDown: # others still work
+          enabled: true
+          levels: {warning: {for: 10m}}
+        icmpDown: # separate because hosts often ignore ping deliberately
+          enabled: true
+          levels: {info: {for: 15m}}
+        packetLoss:
+          enabled: true
+          window: 10m
+          levels:
+            warning: {threshold: 0.05, for: 10m}
+            critical: {threshold: 0.25, for: 5m}
+        mtuBlackhole: # large packets vanish without an ICMP error while small ones pass
+          enabled: true
+          levels: {warning: {for: 10m}}
+        latencyAnomaly:
+          enabled: true
+          baselineWindow: 24h
+          levels: {warning: {ratio: 2, minIncreaseSeconds: 0.05, for: 15m}}
+        latencyCeiling:
+          enabled: false
+          levels: {warning: {threshold: 0.5, for: 15m}}
+        bandwidthDrop: # below this share of the pair's own median; needs mesh.bandwidth
+          enabled: true
+          baselineWindow: 7d
+          levels: {warning: {ratio: 0.5, for: 2h}}
+        bandwidthFloor:
+          enabled: false
+          levels: {warning: {bitsPerSecond: 100000000, for: 2h}}
+    dns:
+      enabled: true
+      rules:
+        poisoned: # remedy: move to a clean upstream resolver
+          enabled: true
+          window: 10m # a single poisoned answer within it fires
+          levels: {critical: {for: 0m}}
+        clusterResolverDown: # every query failed
+          enabled: true
+          levels: {critical: {for: 5m}}
+        externalResolverDown:
+          enabled: true
+          levels: {warning: {for: 5m}}
+        answerMismatch: # empty, or differs from expect
+          enabled: true
+          levels: {warning: {for: 5m}}
+    endpoints:
+      enabled: true
+      rules:
+        down: # from this share of probers
+          enabled: true
+          levels: {warning: {threshold: 0.5, for: 5m}}
+        partiallyDown:
+          enabled: true
+          levels: {info: {for: 10m}}
+        tlsExpiry:
+          enabled: true
+          levels:
+            warning: {days: 14, for: 1h}
+            critical: {days: 3, for: 10m}
+    reputation:
+      enabled: true
+      rules:
+        unexpectedIp: # differs from expectedIps
+          enabled: true
+          levels: {warning: {for: 5m}}
+        ipChanged:
+          enabled: true
+          window: 1h
+          levels: {info: {for: 0m}}
+        listed:
+          enabled: true
+          levels: {warning: {for: 0m}}
+        policyListed:
+          enabled: true
+          levels: {info: {for: 0m}}
+        stale: # IP lookup or provider without a recent success
+          enabled: true
+          levels: {warning: {ageSeconds: 10800, for: 15m}}
+    prober:
+      enabled: true
+      rules:
+        missing: # known to its peers but not reporting, or no prober reports at all
+          enabled: true
+          levels: {warning: {for: 5m}}
+
+  # Off by default: common monitoring stacks already ship similar rules.
+  clusterVitals:
+    enabled: false
+    groups:
+      node:
+        enabled: true
+        rules:
+          notReady:
+            enabled: true
+            levels: {critical: {for: 5m}}
+          diskFree:
+            enabled: true
+            filesystemSelector: fstype!~"tmpfs|overlay|squashfs|ramfs"
+            levels:
+              warning: {threshold: 0.15, for: 15m}
+              critical: {threshold: 0.05, for: 5m}
+          memoryAvailable:
+            enabled: true
+            levels:
+              warning: {threshold: 0.10, for: 15m}
+              critical: {threshold: 0.05, for: 5m}
+      workloads:
+        enabled: true
+        rules:
+          crashLooping:
+            enabled: true
+            levels: {warning: {for: 15m}}
+          replicasMissing: # Deployments, StatefulSets, DaemonSets
+            enabled: true
+            levels: {warning: {for: 15m}}
+      coredns:
+        enabled: true
+        rules:
+          down:
+            enabled: true
+            levels: {critical: {for: 5m}}
+          servfail:
+            enabled: true
+            levels:
+              warning: {threshold: 0.01, for: 10m}
+              critical: {threshold: 0.05, for: 10m}
+
+  extraGroups: [] # raw rule groups
