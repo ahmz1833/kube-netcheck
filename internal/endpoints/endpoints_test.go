@@ -71,6 +71,16 @@ func TestEndpoints(t *testing.T) {
 	}
 }
 
+func TestHTTP2(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.Proto) }))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	if got := up(probe(t, config.Target{Type: "http", URL: srv.URL, ExpectedBodyRegex: "^HTTP/2"})); got != 1 {
+		t.Error("HTTP/2 was not negotiated")
+	}
+}
+
 func TestExpiryIsRecordedForUntrustedCertificates(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	defer srv.Close()

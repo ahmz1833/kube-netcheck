@@ -2,7 +2,6 @@
 package endpoints
 
 import (
-	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -16,6 +15,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +36,8 @@ type Prober struct {
 	metrics  *metrics.Metrics
 	targets  []*target
 }
+
+type dialFunc = func(ctx context.Context, network, addr string) (net.Conn, error)
 
 type target struct {
 	name string
@@ -103,6 +105,7 @@ func (p *Prober) run(ctx context.Context, t *target) {
 // expectedFamilies lists the families that exist on both ends, plus those that used to:
 // losing one is a failure, never having it is not.
 func (p *Prober) expectedFamilies(t *target, addrs map[config.Family]netip.Addr) []config.Family {
+	unknown := len(t.seen) == 0
 	for f, addr := range addrs {
 		if slices.Contains(p.families, f) && netutil.HasRoute(addr) {
 			t.seen[f] = true
@@ -112,11 +115,24 @@ func (p *Prober) expectedFamilies(t *target, addrs map[config.Family]netip.Addr)
 		// Nothing worked yet, but a target that never resolves must still be reported.
 		return p.families[:1]
 	}
+	if unknown {
+		p.forgetGuess(t)
+	}
 	var expected []config.Family
 	for f := range t.seen {
 		expected = append(expected, f)
 	}
 	return expected
+}
+
+// forgetGuess drops what was reported before any family was known to exist.
+func (p *Prober) forgetGuess(t *target) {
+	if guess := p.families[0]; !t.seen[guess] {
+		labels := []string{t.name, string(guess)}
+		p.metrics.EndpointUp.DeleteLabelValues(labels...)
+		p.metrics.EndpointDuration.DeleteLabelValues(labels...)
+		p.metrics.EndpointStatus.DeleteLabelValues(labels...)
+	}
 }
 
 type result struct {
@@ -154,22 +170,21 @@ func (t *target) check(ctx context.Context, f config.Family, addr netip.Addr) (r
 }
 
 func (t *target) checkTCP(ctx context.Context, f config.Family, addr netip.Addr, r *result) error {
-	conn, err := t.dialer(f, addr)(ctx, "tcp", t.Address)
+	dial := t.dialer(f, addr)
+	if *t.TLSCheck {
+		dial = t.tlsDialer(dial, r)
+	}
+	conn, err := dial(ctx, "tcp", t.Address)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	if !*t.TLSCheck {
-		return nil
-	}
-	cfg := t.tlsConfig(r)
-	cfg.ServerName = t.host
-	return tls.Client(conn, cfg).HandshakeContext(ctx)
+	return conn.Close()
 }
 
 func (t *target) checkHTTP(ctx context.Context, f config.Family, addr netip.Addr, r *result) error {
+	dial := t.dialer(f, addr)
 	transport := &http.Transport{
-		DialContext: t.dialer(f, addr), TLSClientConfig: t.tlsConfig(r),
+		DialContext: dial, DialTLSContext: t.tlsDialer(dial, r, "h2", "http/1.1"),
 		DisableKeepAlives: true, ForceAttemptHTTP2: true,
 	}
 	client := &http.Client{Transport: transport, CheckRedirect: t.redirectPolicy}
@@ -225,37 +240,60 @@ func (t *target) redirectPolicy(_ *http.Request, via []*http.Request) error {
 
 // dialer pins the target's host to addr. Redirects to other hosts resolve normally but stay
 // in the same family.
-func (t *target) dialer(f config.Family, addr netip.Addr) func(context.Context, string, string) (net.Conn, error) {
+func (t *target) dialer(f config.Family, addr netip.Addr) dialFunc {
 	return func(ctx context.Context, _, hostport string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(hostport)
 		if err != nil {
 			return nil, err
 		}
-		if host == t.host {
+		if strings.EqualFold(host, t.host) {
 			hostport = net.JoinHostPort(addr.String(), port)
 		}
 		return (&net.Dialer{}).DialContext(ctx, f.Network("tcp"), hostport)
 	}
 }
 
-// tlsConfig verifies by hand so that the expiry is recorded even when verification fails.
-func (t *target) tlsConfig(r *result) *tls.Config {
-	return &tls.Config{
-		InsecureSkipVerify: true, //nolint:gosec // VerifyConnection does it
-		VerifyConnection: func(s tls.ConnectionState) error {
-			r.notAfter = earliestExpiry(s.PeerCertificates)
-			if !*t.TLSCheck {
-				return nil
-			}
-			// IP addresses are never sent as SNI, and an empty name would skip the check.
-			opts := x509.VerifyOptions{DNSName: cmp.Or(s.ServerName, t.host), Intermediates: x509.NewCertPool()}
-			for _, cert := range s.PeerCertificates[1:] {
-				opts.Intermediates.AddCert(cert)
-			}
-			_, err := s.PeerCertificates[0].Verify(opts)
-			return err
-		},
+// tlsDialer verifies by hand so that the expiry is recorded even when verification fails.
+func (t *target) tlsDialer(dial dialFunc, r *result, protocols ...string) dialFunc {
+	return func(ctx context.Context, network, hostport string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(hostport)
+		if err != nil {
+			return nil, err
+		}
+		conn, err := dial(ctx, network, hostport)
+		if err != nil {
+			return nil, err
+		}
+		tlsConn := tls.Client(conn, &tls.Config{
+			ServerName:         host,
+			NextProtos:         protocols,
+			InsecureSkipVerify: true, //nolint:gosec // VerifyConnection does it
+			VerifyConnection: func(s tls.ConnectionState) error {
+				// Redirects add hops; the certificate that expires first is the one to renew.
+				if expiry := earliestExpiry(s.PeerCertificates); r.notAfter.IsZero() || expiry.Before(r.notAfter) {
+					r.notAfter = expiry
+				}
+				if !*t.TLSCheck {
+					return nil
+				}
+				return verify(s.PeerCertificates, host)
+			},
+		})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return tlsConn, nil
 	}
+}
+
+func verify(chain []*x509.Certificate, host string) error {
+	opts := x509.VerifyOptions{DNSName: host, Intermediates: x509.NewCertPool()}
+	for _, cert := range chain[1:] {
+		opts.Intermediates.AddCert(cert)
+	}
+	_, err := chain[0].Verify(opts)
+	return err
 }
 
 func earliestExpiry(chain []*x509.Certificate) time.Time {
