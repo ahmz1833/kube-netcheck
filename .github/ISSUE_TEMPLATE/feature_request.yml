@@ -1,0 +1,13 @@
+name: Feature request
+description: Suggest a check, alert or setting
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What problem would this solve?
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?

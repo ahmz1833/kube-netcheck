@@ -1,0 +1,21 @@
+image:
+  pullPolicy: Never
+mesh:
+  interval: 5s
+  mtu:
+    interval: 5s
+  bandwidth:
+    enabled: true
+    interval: 30s
+    duration: 2s
+    maxBytes: 20M
+dns:
+  interval: 5s
+  queries:
+    public: null
+endpoints:
+  interval: 5s
+  targets:
+    apiserver:
+      type: tcp
+      address: kubernetes.default.svc.cluster.local:443

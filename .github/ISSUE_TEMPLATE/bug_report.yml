@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: values
+    attributes:
+      label: Values
+      description: The overrides that matter. Remove secrets and public IPs.
+      render: yaml
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or metrics
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Chart version
+    validations: {required: true}
+  - type: input
+    id: cluster
+    attributes:
+      label: Kubernetes version, distribution and CNI
+    validations: {required: true}

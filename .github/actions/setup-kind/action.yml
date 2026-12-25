@@ -1,0 +1,12 @@
+name: Set up kind
+description: Installs a pinned kind release
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        KIND_VERSION: v0.33.0
+      run: |
+        curl -fsSLo "$RUNNER_TEMP/kind" "https://github.com/kubernetes-sigs/kind/releases/download/$KIND_VERSION/kind-linux-amd64"
+        chmod +x "$RUNNER_TEMP/kind"
+        echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
