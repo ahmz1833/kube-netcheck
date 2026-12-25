@@ -226,10 +226,11 @@ alerts:
         mtuBlackhole: # large packets vanish without an ICMP error while small ones pass
           enabled: true
           levels: {warning: {for: 10m}}
-        latencyAnomaly:
+        latencyAnomaly: # medians, so that retransmits on a lossy link do not count
           enabled: true
           window: 5m
           baselineWindow: 24h
+          minHistory: 6h # a pair measured for less has no usable baseline
           levels: {warning: {ratio: 2, minIncreaseSeconds: 0.05, for: 15m}}
         latencyCeiling:
           enabled: false

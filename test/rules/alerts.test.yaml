@@ -298,3 +298,37 @@ tests:
       - eval_time: 18m
         alertname: NetcheckMeshIcmpDown
         exp_alerts: []
+
+  - name: Retransmits on a lossy link are not a latency anomaly
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_rtt_seconds{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0.08x500 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 
+    alert_rule_test:
+      - eval_time: 555m
+        alertname: NetcheckMeshLatencyAnomaly
+        exp_alerts: []
+
+  - name: A new pair has no latency baseline yet
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_rtt_seconds{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0.08x100 0.3x40
+    alert_rule_test:
+      - eval_time: 130m
+        alertname: NetcheckMeshLatencyAnomaly
+        exp_alerts: []
+
+  - name: A lasting latency increase over an established baseline
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_rtt_seconds{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0.08x500 0.3x40
+    alert_rule_test:
+      - eval_time: 530m
+        alertname: NetcheckMeshLatencyAnomaly
+        exp_alerts:
+          - exp_labels: {mode: node, family: ipv4, source_node: a, target_node: b, protocol: tcp, severity: warning}
+            exp_annotations:
+              summary: Unusual tcp latency from a to b (node, ipv4)
+              description: Check for congestion or a route change on this path.

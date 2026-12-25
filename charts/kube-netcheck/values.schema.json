@@ -352,9 +352,10 @@
                         "enabled": {"type": "boolean"},
                         "levels": {"$ref": "#/definitions/anomalyLevels"},
                         "window": {"$ref": "#/definitions/window"},
-                        "baselineWindow": {"$ref": "#/definitions/window"}
+                        "baselineWindow": {"$ref": "#/definitions/window"},
+                        "minHistory": {"$ref": "#/definitions/window"}
                       },
-                      "required": ["enabled", "levels", "window", "baselineWindow"]
+                      "required": ["enabled", "levels", "window", "baselineWindow", "minHistory"]
                     },
                     "latencyCeiling": {
                       "type": "object",

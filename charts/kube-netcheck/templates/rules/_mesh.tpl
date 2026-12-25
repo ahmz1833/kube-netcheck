@@ -51,10 +51,10 @@
       {{- $expr := printf "%s == 1" (include "netcheck.metric" (list $ "netcheck_mesh_mtu_blackhole")) -}}
       {{- include "netcheck.add" (concat $args (list $expr (printf "MTU blackhole %s" $path) "Check path MTU and ICMP errors for payload size {{ $labels.size }}.")) -}}
     {{- else if and (eq $key "latencyAnomaly") $protocols -}}
-      {{- $recent := printf "avg_over_time(%s[%s])" $rtt $rule.window -}}
+      {{- $recent := printf "quantile_over_time(0.5, %s[%s])" $rtt $rule.window -}}
       {{- $baseline := printf "quantile_over_time(0.5, %s[%s])" $rtt $rule.baselineWindow -}}
-      {{- $expr := printf "%s > %v * %s\nand %s - %s > %v" $recent $level.ratio $baseline $recent $baseline $level.minIncreaseSeconds -}}
-      {{- include "netcheck.add" (concat $args (list $expr (printf "Unusual {{ $labels.protocol }} latency %s" $path) "Compare the recent round trip with the historical median.")) -}}
+      {{- $expr := printf "%s > %v * %s\nand %s - %s > %v\nand present_over_time(%s[%s] offset %s)" $recent $level.ratio $baseline $recent $baseline $level.minIncreaseSeconds $rtt $rule.baselineWindow $rule.minHistory -}}
+      {{- include "netcheck.add" (concat $args (list $expr (printf "Unusual {{ $labels.protocol }} latency %s" $path) "Check for congestion or a route change on this path.")) -}}
     {{- else if and (eq $key "latencyCeiling") $protocols -}}
       {{- include "netcheck.add" (concat $args (list (printf "%s > %v" $rtt $level.threshold) (printf "High {{ $labels.protocol }} latency %s" $path) "Inspect congestion and route changes.")) -}}
     {{- else if and (eq $key "bandwidthDrop") $mesh.bandwidth.enabled -}}
