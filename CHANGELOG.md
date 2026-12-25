@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/ahmz1833/kube-netcheck/compare/v0.1.0...v0.2.0) (2026-12-25)
+
+
+### Features
+
+* **chart:** make mesh alerts quieter and more precise ([c5523d9](https://github.com/ahmz1833/kube-netcheck/commit/c5523d95cbcb2f365e120498ca1dd96ff7fa27d7))
+* **chart:** report a mesh-wide outage as one alert ([a81cf13](https://github.com/ahmz1833/kube-netcheck/commit/a81cf13658beb0e15fb1705e0f28df81b8978ab1))
+
+
+### Fixes
+
+* **chart:** stop latency alerts on lossy links and new pairs ([233a08f](https://github.com/ahmz1833/kube-netcheck/commit/233a08fac082a2b900335b21f230478fd1cf4fa8))
+
 ## 0.1.0 (2026-12-25)
 
 
