@@ -25,6 +25,11 @@ import (
 // removalGrace bridges the gap between a pod and its replacement during a rollout.
 const removalGrace = 5 * time.Minute
 
+const (
+	minBusyWait = 2 * time.Second
+	maxBusyWait = 30 * time.Second
+)
+
 type PeerSource interface {
 	Peers() map[string]discovery.Peer
 	Changed() <-chan struct{}
@@ -170,19 +175,21 @@ func (m *Mesh) initCounters(p pair) {
 	}
 }
 
-func (m *Mesh) probeAll(ctx context.Context, l *link) {
+func (m *Mesh) probeAll(parent context.Context, l *link) {
 	addr, ok := l.target()
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, m.probeBudget())
+	ctx, cancel := context.WithTimeout(parent, m.probeBudget())
 	defer cancel()
 
 	var wg sync.WaitGroup
 	for _, p := range m.probes {
 		wg.Go(func() {
 			rtt, err := p.run(ctx, l, netip.AddrPortFrom(addr, m.port))
-			m.record(l.pair, p.protocol, rtt, err)
+			if parent.Err() == nil {
+				m.record(l.pair, p.protocol, rtt, err)
+			}
 		})
 	}
 	wg.Wait()
@@ -207,9 +214,11 @@ func (m *Mesh) record(p pair, protocol string, rtt time.Duration, err error) {
 
 func (m *Mesh) runBandwidth(ctx context.Context) {
 	schedule.Every(ctx, m.cfg.Bandwidth.Interval, func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, m.cfg.Bandwidth.Interval)
+		// The limit makes a daily schedule pick up new peers even if an old one stays busy.
+		ctx, cancel := context.WithTimeout(ctx, min(m.cfg.Bandwidth.Interval, time.Hour))
 		defer cancel()
 		queue := m.links()
+		wait := minBusyWait
 		for len(queue) > 0 {
 			l := queue[0]
 			queue = queue[1:]
@@ -217,16 +226,19 @@ func (m *Mesh) runBandwidth(ctx context.Context) {
 			if !ok {
 				continue
 			}
-			rate, err := m.sender.Measure(ctx, netip.AddrPortFrom(addr, m.port).String())
+			rate, err := m.sender.Measure(ctx, netip.AddrPortFrom(addr, m.port))
 			switch {
 			case errors.Is(err, bandwidth.ErrBusy):
 				queue = append(queue, l)
-				if !schedule.Sleep(ctx, schedule.Jitter(2*time.Second)) {
+				if !schedule.Sleep(ctx, schedule.Jitter(wait)) {
+					slog.Warn("bandwidth tests skipped, peers stayed busy", "count", len(queue))
 					return
 				}
+				wait = min(wait*5/4, maxBusyWait)
 			case err != nil:
 				slog.Warn("bandwidth test failed", "target", l.node, "family", l.family, "error", err)
 			default:
+				wait = minBusyWait
 				m.metrics.Bandwidth.WithLabelValues(l.node, string(l.family)).Set(rate)
 				m.metrics.BandwidthSuccess.WithLabelValues(l.node, string(l.family)).SetToCurrentTime()
 			}
@@ -299,6 +311,11 @@ func selectPeers(self string, peers map[string]discovery.Peer, limit int) []disc
 		selected[i] = s.Peer
 	}
 	return selected
+}
+
+// closeOnDone unblocks reads when ctx ends. Call the result to detach.
+func closeOnDone(ctx context.Context, conn net.Conn) func() bool {
+	return context.AfterFunc(ctx, func() { conn.Close() })
 }
 
 func dial(ctx context.Context, network string, target netip.AddrPort) (net.Conn, error) {

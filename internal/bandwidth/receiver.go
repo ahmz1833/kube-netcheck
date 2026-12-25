@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -22,19 +23,34 @@ const (
 // Receiver discards incoming data and reports how fast it arrived. It never sends data, so
 // the endpoint cannot be used to make a node generate traffic.
 type Receiver struct {
-	cfg  config.Bandwidth
-	gate *Gate
+	cfg     config.Bandwidth
+	gate    *Gate
+	allowed func(netip.Addr) bool
 
 	mu      sync.Mutex
 	current *session
 }
 
-func NewReceiver(cfg config.Bandwidth, gate *Gate) *Receiver { return &Receiver{cfg: cfg, gate: gate} }
+// NewReceiver only serves senders that allowed accepts: anyone else could keep the gate busy.
+func NewReceiver(cfg config.Bandwidth, gate *Gate, allowed func(netip.Addr) bool) *Receiver {
+	return &Receiver{cfg: cfg, gate: gate, allowed: allowed}
+}
 
 func (r *Receiver) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST /bandwidth/{id}/begin", r.begin)
-	mux.HandleFunc("POST /bandwidth/{id}/data", r.data)
-	mux.HandleFunc("POST /bandwidth/{id}/end", r.end)
+	mux.HandleFunc("POST /bandwidth/{id}/begin", r.guard(r.begin))
+	mux.HandleFunc("POST /bandwidth/{id}/data", r.guard(r.data))
+	mux.HandleFunc("POST /bandwidth/{id}/end", r.guard(r.end))
+}
+
+func (r *Receiver) guard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		from, err := netip.ParseAddrPort(req.RemoteAddr)
+		if err != nil || !r.allowed(from.Addr().Unmap()) {
+			http.Error(w, "not a peer", http.StatusForbidden)
+			return
+		}
+		next(w, req)
+	}
 }
 
 func (r *Receiver) begin(w http.ResponseWriter, req *http.Request) {
@@ -43,7 +59,9 @@ func (r *Receiver) begin(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	limit := r.cfg.Duration + grace
-	s := &session{id: req.PathValue("id"), deadline: time.Now().Add(limit), remaining: int64(r.cfg.MaxBytes)}
+	s := &session{
+		id: req.PathValue("id"), remaining: int64(r.cfg.MaxBytes), streams: r.cfg.Streams,
+	}
 	r.mu.Lock()
 	r.current = s
 	r.mu.Unlock()
@@ -58,7 +76,13 @@ func (r *Receiver) data(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "no such test", http.StatusNotFound)
 		return
 	}
-	_ = http.NewResponseController(w).SetReadDeadline(s.deadline)
+	conn := http.NewResponseController(w)
+	leave, ok := s.join(func() { _ = conn.SetReadDeadline(time.Now()) })
+	if !ok {
+		http.Error(w, "too many streams", http.StatusTooManyRequests)
+		return
+	}
+	defer leave()
 	buf := make([]byte, readBuffer)
 	for {
 		n, err := req.Body.Read(buf)
@@ -99,27 +123,65 @@ func (r *Receiver) session(req *http.Request) *session {
 	return r.current
 }
 
-// finish releases the gate once, whether the sender ended the test or it timed out.
+// finish runs once, whether the sender ended the test or it timed out. The gate stays held
+// until every stream has stopped, or the next test would share the link with leftovers.
 func (r *Receiver) finish(s *session) bool {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.current != s {
+		r.mu.Unlock()
 		return false
 	}
 	r.current = nil
+	r.mu.Unlock()
+
+	s.stop()
 	r.gate.Release()
 	return true
 }
 
 type session struct {
-	id       string
-	deadline time.Time
+	id     string
+	active sync.WaitGroup
 
 	mu          sync.Mutex
+	streams     int
+	stopped     bool
+	aborts      map[*func()]struct{}
 	remaining   int64
 	first, last time.Time
 	total       int64
 	warm        int64
+}
+
+// join admits a stream until it calls leave; abort must unblock its reads.
+func (s *session) join(abort func()) (leave func(), ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || len(s.aborts) >= s.streams {
+		return nil, false
+	}
+	if s.aborts == nil {
+		s.aborts = map[*func()]struct{}{}
+	}
+	key := &abort
+	s.aborts[key] = struct{}{}
+	s.active.Add(1)
+	return func() {
+		s.mu.Lock()
+		delete(s.aborts, key)
+		s.mu.Unlock()
+		s.active.Done()
+	}, true
+}
+
+func (s *session) stop() {
+	s.mu.Lock()
+	s.stopped = true
+	for abort := range s.aborts {
+		(*abort)()
+	}
+	s.mu.Unlock()
+	s.active.Wait()
 }
 
 func (s *session) add(n int, now time.Time) bool {

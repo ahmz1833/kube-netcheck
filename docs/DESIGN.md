@@ -94,7 +94,7 @@ Dual-stack doubles these and bandwidth adds two series per pair. `mesh.maxPeers`
 
 **IP versions.** IPv4 and IPv6 are separate checks with separate results. The mesh uses every address family in the peer's `status.podIPs`; endpoints use the families the target resolves to. A family the node has no route for is skipped, but once seen, losing it is a failure rather than a skip.
 
-**Bandwidth.** The sender streams TCP to the peer, which discards the data and reports what it received after warm-up. That is achievable throughput for the pair at that moment, not link capacity: CPU, distance and other traffic all lower it. A test needs both nodes idle and a busy peer is retried later, so tests never compete on a node and the two directions of a pair never overlap. Nodes sharing an uplink still can. Peers only ever receive data, so the port cannot be used to make a node send traffic.
+**Bandwidth.** The sender streams TCP to the peer, which discards the data and reports what it received after warm-up. That is achievable throughput for the pair at that moment, not link capacity: CPU, distance and other traffic all lower it. A test needs both nodes idle and a busy peer is retried later, so tests never compete on a node and the two directions of a pair never overlap. Nodes sharing an uplink still can. Peers only ever receive data, so the port cannot be used to make a node send traffic. Node mode accepts tests from known peers only, or a stranger could keep a node busy; pod mode cannot check, because some CNIs masquerade pod traffic.
 
 **Exposure.** Node mode listens only on the node's IP. The port, including `/metrics`, should be reachable from cluster nodes and the metrics scraper only.
 

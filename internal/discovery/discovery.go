@@ -88,6 +88,16 @@ func (w *Watcher) Peers() map[string]Peer {
 	return maps.Clone(w.peers)
 }
 
+// HasAddr reports whether a belongs to a peer.
+func (w *Watcher) HasAddr(a netip.Addr) bool {
+	for _, p := range w.Peers() {
+		if p.Addrs[config.FamilyOf(a)] == a {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *Watcher) refresh() {
 	pods := w.informer.GetStore().List()
 	peers := peersFrom(pods, w.self)

@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync/atomic"
 	"time"
 
@@ -21,17 +22,24 @@ import (
 // ErrBusy means either node is in another test; retry later.
 var ErrBusy = errors.New("busy with another test")
 
+const endTimeout = 5 * time.Second
+
 var zeros = make([]byte, 128<<10)
 
 type Sender struct {
-	cfg  config.Bandwidth
-	gate *Gate
+	cfg     config.Bandwidth
+	gate    *Gate
+	sources []netip.Addr
 }
 
-func NewSender(cfg config.Bandwidth, gate *Gate) *Sender { return &Sender{cfg: cfg, gate: gate} }
+// NewSender connects from one of sources if given, so that a receiver recognizes this node
+// even if it has other addresses.
+func NewSender(cfg config.Bandwidth, gate *Gate, sources []netip.Addr) *Sender {
+	return &Sender{cfg: cfg, gate: gate, sources: sources}
+}
 
 // Measure sends to addr and returns the bytes per second the peer received.
-func (s *Sender) Measure(ctx context.Context, addr string) (float64, error) {
+func (s *Sender) Measure(ctx context.Context, target netip.AddrPort) (float64, error) {
 	if !s.gate.TryAcquire() {
 		return 0, ErrBusy
 	}
@@ -39,22 +47,35 @@ func (s *Sender) Measure(ctx context.Context, addr string) (float64, error) {
 
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.Duration+grace)
 	defer cancel()
-	transport := &http.Transport{DialContext: (&net.Dialer{}).DialContext, WriteBufferSize: len(zeros)}
+	transport := &http.Transport{DialContext: s.dialer(target.Addr()).DialContext, WriteBufferSize: len(zeros)}
 	defer transport.CloseIdleConnections()
 	t := &test{
 		client: &http.Client{Transport: transport},
-		url:    fmt.Sprintf("http://%s/bandwidth/%016x/", addr, rand.Uint64()),
+		url:    fmt.Sprintf("http://%s/bandwidth/%016x/", target, rand.Uint64()),
 	}
 
 	if err := t.begin(ctx); err != nil {
 		return 0, err
 	}
 	sendErr := t.send(ctx, s.cfg)
-	rate, err := t.end(ctx)
+	// End even after a failure or cancellation, or the peer stays busy until it times out.
+	endCtx, cancelEnd := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	defer cancelEnd()
+	rate, err := t.end(endCtx)
 	if sendErr != nil {
 		return 0, sendErr
 	}
 	return rate, err
+}
+
+func (s *Sender) dialer(target netip.Addr) *net.Dialer {
+	d := &net.Dialer{}
+	for _, a := range s.sources {
+		if config.FamilyOf(a) == config.FamilyOf(target) {
+			d.LocalAddr = net.TCPAddrFromAddrPort(netip.AddrPortFrom(a, 0))
+		}
+	}
+	return d
 }
 
 type test struct {

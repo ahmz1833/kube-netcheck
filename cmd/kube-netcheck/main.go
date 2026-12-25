@@ -71,25 +71,18 @@ func run(ctx context.Context, path string) error {
 	}
 	g, ctx := errgroup.WithContext(ctx)
 
-	if cfg.Mesh.Enabled {
-		var sender *bandwidth.Sender
-		if b := cfg.Mesh.Bandwidth; b.Enabled && b.RunIn.Includes(pod.mode) {
-			gate := &bandwidth.Gate{}
-			bandwidth.NewReceiver(b, gate).Register(srv.Mux())
-			sender = bandwidth.NewSender(b, gate)
+	if cfg.Mesh.Enabled && cfg.Mesh.RunIn.Includes(pod.mode) {
+		watcher, err := newWatcher(pod)
+		if err != nil {
+			return err
 		}
-		if cfg.Mesh.RunIn.Includes(pod.mode) {
-			watcher, err := newWatcher(pod)
-			if err != nil {
-				return err
+		sender := setUpBandwidth(cfg.Mesh.Bandwidth, pod, watcher, srv)
+		g.Go(func() error {
+			if watcher.Run(ctx) {
+				mesh.New(cfg.Mesh, cfg.IPFamilies, pod.node, pod.port, watcher, m, sender).Run(ctx)
 			}
-			g.Go(func() error {
-				if watcher.Run(ctx) {
-					mesh.New(cfg.Mesh, cfg.IPFamilies, pod.node, pod.port, watcher, m, sender).Run(ctx)
-				}
-				return nil
-			})
-		}
+			return nil
+		})
 	}
 	if cfg.DNS.Enabled {
 		g.Go(func() error {
@@ -116,6 +109,21 @@ func run(ctx context.Context, path string) error {
 	srv.SetReady()
 	slog.Info("started", "version", version, "node", pod.node, "mode", pod.mode, "port", pod.port)
 	return g.Wait()
+}
+
+// setUpBandwidth returns nil if tests are off in this mode.
+func setUpBandwidth(cfg config.Bandwidth, pod *podInfo, watcher *discovery.Watcher, srv *server.Server) *bandwidth.Sender {
+	if !cfg.Enabled || !cfg.RunIn.Includes(pod.mode) {
+		return nil
+	}
+	allowed, sources := watcher.HasAddr, pod.ips
+	if pod.mode == config.ModePod {
+		// Some CNIs masquerade pod traffic, so its source address proves nothing.
+		allowed, sources = func(netip.Addr) bool { return true }, nil
+	}
+	gate := &bandwidth.Gate{}
+	bandwidth.NewReceiver(cfg, gate, allowed).Register(srv.Mux())
+	return bandwidth.NewSender(cfg, gate, sources)
 }
 
 func newWatcher(pod *podInfo) (*discovery.Watcher, error) {
