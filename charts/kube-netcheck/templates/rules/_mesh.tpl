@@ -7,13 +7,22 @@
 {{- $working := printf "max by (%s) (%s)" $pair $up -}}
 {{- $failed := printf "(%s == bool 0)" $working -}}
 {{- $uncovered := printf "(%s == 0)" $working -}}
+{{- $meshDown := "" -}}
 {{- if $protocols -}}
+  {{- $scope := "cluster, mode, family" -}}
+  {{- range $severity, $level := include "netcheck.levels" (list .rules.down .rules.down.levels) | fromYaml -}}
+    {{- $expr := printf "avg by (%s) (%s) >= %v\nand count by (%s) (max by (%s, source_node) (%s) == 1) >= %v" $scope $failed $level.threshold $scope $scope $failed $level.minNodes -}}
+    {{- $meshDown = printf "%s\nunless on (%s) (%s)" $meshDown $scope $expr -}}
+    {{- include "netcheck.add" (list $ "down" $severity $level $expr "Nodes cannot reach each other ({{ $labels.mode }}, {{ $labels.family }})" "Check that firewalls and network policies allow the prober port between nodes.") -}}
+  {{- end -}}
+  {{- $uncovered = print $uncovered $meshDown -}}
   {{- range $key, $node := dict "targetUnreachable" "target_node" "sourceIsolated" "source_node" -}}
     {{- $rule := index $.rules $key -}}
     {{- $by := printf "cluster, mode, family, %s" $node -}}
     {{- range $severity, $level := include "netcheck.levels" (list $rule $rule.levels) | fromYaml -}}
       {{- $expr := printf "avg by (%s) (%s) >= %v\nand sum by (%s) (%s) >= %v" $by $failed $level.threshold $by $failed $level.minPeers -}}
       {{- $uncovered = printf "%s\nunless on (%s) (%s)" $uncovered $by $expr -}}
+      {{- $expr = print $expr $meshDown -}}
       {{- if eq $key "targetUnreachable" -}}
         {{- include "netcheck.add" (list $ $key $severity $level $expr "Multiple peers cannot reach {{ $labels.target_node }}" "Check the target node and inbound traffic for {{ $labels.mode }} over {{ $labels.family }}.") -}}
       {{- else -}}

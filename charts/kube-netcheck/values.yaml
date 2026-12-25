@@ -200,6 +200,11 @@ alerts:
     mesh:
       enabled: true
       rules:
+        # Most pairs fail at once, usually because a firewall blocks the prober port.
+        # Replaces the per-node and per-pair alerts below.
+        down:
+          enabled: true
+          levels: {critical: {threshold: 0.9, minNodes: 3, for: 3m}}
         # minPeers: with fewer failing peers the culprit is ambiguous, so only
         # pairUnreachable fires.
         targetUnreachable: # unreachable from this share of peers on every non-ICMP protocol

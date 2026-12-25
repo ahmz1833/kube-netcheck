@@ -4,6 +4,7 @@ The chart emits PrometheusRule or VMRule objects when `alerts.enabled` is true. 
 
 | Alert | Meaning | First step |
 |---|---|---|
+| `NetcheckMeshDown` | Almost every pair fails in a mode and IP family. The per-node and pair alerts stay quiet meanwhile. | Check that the prober port is open between nodes. |
 | `NetcheckMeshTargetUnreachable` | Enough distinct sources fail to reach one target in a mode and IP family. | Check the target’s health and inbound firewall. |
 | `NetcheckMeshSourceIsolated` | One source fails to reach enough distinct peers. | Inspect its routes and outbound filtering. |
 | `NetcheckMeshPairUnreachable` | All selected non-ICMP protocols fail in one direction without a wider outage. An ICMP-only mesh uses ping. | Test the same direction and address family from the source. |

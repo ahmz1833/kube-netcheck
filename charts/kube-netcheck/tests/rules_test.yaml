@@ -11,7 +11,7 @@ tests:
       - isKind: {of: PrometheusRule}
       - lengthEqual: {path: spec.groups, count: 2}
       - equal: {path: "spec.groups[0].name", value: netcheck.mesh}
-      - lengthEqual: {path: "spec.groups[0].rules", count: 8}
+      - lengthEqual: {path: "spec.groups[0].rules", count: 9}
       - equal: {path: "spec.groups[1].name", value: netcheck.prober}
   - it: renders custom severity, selector and runbook with VMRule
     set:
