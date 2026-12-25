@@ -1,0 +1,22 @@
+{{- range $mode, $settings := .Values.modes }}
+{{- if $settings.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "netcheck.fullname" $ }}-{{ $mode }}
+  labels:
+    {{- include "netcheck.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $mode }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "netcheck.selector" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $mode }}
+  ports:
+    - name: http
+      port: {{ default $.Values.port $settings.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- end }}

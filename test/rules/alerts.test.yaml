@@ -1,0 +1,300 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: A dead node produces one target alert across protocols
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv4",source_node="a",target_node="c",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv4",source_node="a",target_node="c",protocol="udp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv4",source_node="b",target_node="c",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="node",family="ipv4",source_node="b",target_node="c",protocol="tcp"}
+        values: 1x10
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: NetcheckMeshTargetUnreachable
+        exp_alerts:
+          - exp_labels: {cluster: one, mode: node, family: ipv4, target_node: c, severity: critical}
+            exp_annotations:
+              summary: Multiple peers cannot reach c
+              description: Check the target node and inbound traffic for node over ipv4.
+      - eval_time: 6m
+        alertname: NetcheckMeshPairUnreachable
+        exp_alerts: []
+
+  - name: Two nodes cannot identify the culprit
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="pod",family="ipv6",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{mode="pod",family="ipv6",source_node="a",target_node="b",protocol="udp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{mode="pod",family="ipv6",source_node="b",target_node="a",protocol="tcp"}
+        values: 0x10
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NetcheckMeshSourceIsolated
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: NetcheckMeshTargetUnreachable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: NetcheckMeshPairUnreachable
+        exp_alerts:
+          - exp_labels: {mode: pod, family: ipv6, source_node: a, target_node: b, severity: warning}
+            exp_annotations:
+              summary: No connectivity from a to b (pod, ipv6)
+              description: Check the route and firewall between the two peers.
+          - exp_labels: {mode: pod, family: ipv6, source_node: b, target_node: a, severity: warning}
+            exp_annotations:
+              summary: No connectivity from b to a (pod, ipv6)
+              description: Check the route and firewall between the two peers.
+
+  - name: One broken pair with working ICMP and another healthy family
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="icmp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv6",source_node="a",target_node="b",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="c",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="c",target_node="b",protocol="tcp"}
+        values: 1x10
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: NetcheckMeshPairUnreachable
+        exp_alerts:
+          - exp_labels: {mode: node, family: ipv4, source_node: a, target_node: b, severity: warning}
+            exp_annotations:
+              summary: No connectivity from a to b (node, ipv4)
+              description: Check the route and firewall between the two peers.
+
+  - name: ICMP alone fails
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 1x16
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="icmp"}
+        values: 0x16
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NetcheckMeshIcmpDown
+        exp_alerts:
+          - exp_labels: {mode: node, family: ipv4, source_node: a, target_node: b, protocol: icmp, severity: info}
+            exp_annotations:
+              summary: Ping failed from a to b (node, ipv4)
+              description: Check whether ICMP echo is allowed.
+      - eval_time: 15m
+        alertname: NetcheckMeshPairUnreachable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: NetcheckMeshProtocolDown
+        exp_alerts: []
+
+  - name: Poisoning lasts one sample and remains visible without duplicate alerts
+    interval: 1m
+    input_series:
+      - series: netcheck_dns_poisoned{node="a",mode="pod",resolver="external",query="web",type="A"}
+        values: 0 1 0x11
+      - series: netcheck_dns_poisoned_total{node="a",mode="pod",resolver="external",query="web",type="A",cidr="192.0.2.0/24"}
+        values: 0 1x12
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: NetcheckDnsPoisoned
+        exp_alerts: &poisoned
+          - exp_labels: {node: a, mode: pod, resolver: external, query: web, type: A, severity: critical}
+            exp_annotations:
+              summary: Poisoned DNS answer for web on a
+              description: Move to a clean upstream resolver. Check external and flush affected caches.
+      - eval_time: 8m
+        alertname: NetcheckDnsPoisoned
+        exp_alerts: *poisoned
+      - eval_time: 12m
+        alertname: NetcheckDnsPoisoned
+        exp_alerts: []
+
+  - name: A missing prober has stale build info but is still seen by multiple peers
+    interval: 1m
+    input_series:
+      - series: netcheck_build_info{node="b",mode="node"}
+        values: 1 stale
+      - series: netcheck_build_info{node="b",mode="pod"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv6",source_node="c",target_node="b",protocol="udp"}
+        values: 0x10
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NetcheckProberMissing
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: NetcheckProberMissing
+        exp_alerts:
+          - exp_labels: {node: b, mode: node, severity: warning}
+            exp_annotations:
+              summary: Missing kube-netcheck prober on b (node)
+              description: Check DaemonSet placement, pod health and scrape discovery.
+
+  - name: All probers vanish
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NetcheckProberMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Missing kube-netcheck prober
+              description: Check DaemonSet placement, pod health and scrape discovery.
+
+  - name: Endpoint threshold override and partial outage are mutually exclusive
+    interval: 1m
+    input_series:
+      - series: netcheck_endpoint_up{node="a",mode="node",target="web",family="ipv6"}
+        values: 0x24
+      - series: netcheck_endpoint_up{node="b",mode="node",target="web",family="ipv6"}
+        values: 1x10 0x13
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetcheckEndpointsDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: NetcheckEndpointsPartiallyDown
+        exp_alerts:
+          - exp_labels: {target: web, family: ipv6, severity: info}
+            exp_annotations:
+              summary: Endpoint web fails for some probers over ipv6
+              description: Compare routes and egress policies on affected nodes.
+      - eval_time: 14m
+        alertname: NetcheckEndpointsPartiallyDown
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: NetcheckEndpointsDown
+        exp_alerts:
+          - exp_labels: {target: web, family: ipv6, severity: page}
+            exp_annotations:
+              summary: Endpoint web is down over ipv6
+              description: Check the service and its ingress path from the failing probers.
+
+  - name: Source isolation requires both the failing share and distinct peers
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x12
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="c",protocol="tcp"}
+        values: 0x12
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="d",protocol="tcp"}
+        values: 1x4 0x7
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="e",protocol="tcp"}
+        values: 1x12
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="f",protocol="tcp"}
+        values: 1x12
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: NetcheckMeshSourceIsolated
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: NetcheckMeshSourceIsolated
+        exp_alerts:
+          - exp_labels: {mode: node, family: ipv4, source_node: a, severity: critical}
+            exp_annotations:
+              summary: a cannot reach multiple peers
+              description: Check outbound routing and filtering for node over ipv4.
+      - eval_time: 10m
+        alertname: NetcheckMeshPairUnreachable
+        exp_alerts: []
+
+  - name: A working protocol on the same pair rules out a full outage
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="pod",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x12
+      - series: netcheck_mesh_peer_up{mode="pod",family="ipv4",source_node="a",target_node="b",protocol="udp"}
+        values: 1x12
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetcheckMeshPairUnreachable
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: NetcheckMeshProtocolDown
+        exp_alerts:
+          - exp_labels: {mode: pod, family: ipv4, source_node: a, target_node: b, protocol: tcp, severity: warning}
+            exp_annotations:
+              summary: tcp failed from a to b (pod, ipv4)
+              description: Other protocols work. Check protocol-specific filtering.
+
+  - name: Both kinds of never-successful reputation checks are stale
+    interval: 1m
+    input_series:
+      - series: netcheck_egress_ip_last_success_timestamp_seconds{node="a",family="ipv6"}
+        values: 0x16
+      - series: netcheck_reputation_last_success_timestamp_seconds{node="b",family="ipv4",provider="example",list="test"}
+        values: 0x16
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NetcheckReputationStale
+        exp_alerts:
+          - exp_labels: {node: a, family: ipv6, severity: warning}
+            exp_annotations:
+              summary: Stale egress checks on a
+              description: Check IP lookup access, provider credentials and rate limits.
+          - exp_labels: {node: b, family: ipv4, provider: example, list: test, severity: warning}
+            exp_annotations:
+              summary: Stale egress checks on b
+              description: Check IP lookup access, provider credentials and rate limits.
+
+  - name: Losses while a node reboots are not reported as packet loss
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="udp"}
+        values: 1x19 0x3 1x20
+      - series: netcheck_mesh_packets_sent_total{mode="node",family="ipv4",source_node="a",target_node="b"}
+        values: 0+20x44
+      - series: netcheck_mesh_packets_lost_total{mode="node",family="ipv4",source_node="a",target_node="b"}
+        values: 0x19 20 40 60 80 80x20
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: NetcheckMeshPacketLoss
+        exp_alerts: []
+      - eval_time: 28m
+        alertname: NetcheckMeshPacketLoss
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: NetcheckMeshPacketLoss
+        exp_alerts: []
+
+  - name: Steady partial loss
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="udp"}
+        values: 1x30
+      - series: netcheck_mesh_packets_sent_total{mode="node",family="ipv4",source_node="a",target_node="b"}
+        values: 0+20x30
+      - series: netcheck_mesh_packets_lost_total{mode="node",family="ipv4",source_node="a",target_node="b"}
+        values: 0+2x30
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: NetcheckMeshPacketLoss
+        exp_alerts:
+          - exp_labels: {mode: node, family: ipv4, source_node: a, target_node: b, severity: warning}
+            exp_annotations:
+              summary: UDP packet loss from a to b (node, ipv4)
+              description: Check congestion and interface drop counters.
+
+  - name: A dead node does not add ping alerts
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x20
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="icmp"}
+        values: 0x20
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: NetcheckMeshIcmpDown
+        exp_alerts: []

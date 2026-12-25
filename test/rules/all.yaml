@@ -1,0 +1,39 @@
+mesh:
+  bandwidth:
+    enabled: true
+dns:
+  resolvers:
+    external:
+      address: "192.0.2.1:53"
+endpoints:
+  targets:
+    web:
+      type: http
+      url: https://web.example.com/
+      alerts:
+        down:
+          page: {threshold: 0.75, for: 2m}
+reputation:
+  enabled: true
+  providers:
+    http:
+      example:
+        enabled: true
+        url: https://example.com/lookup/{ip}
+        secretHeaders:
+          Key: {secretName: reputation, secretKey: token}
+        scorePath: score
+        listedAbove: 50
+scrape:
+  enabled: true
+alerts:
+  enabled: true
+  clusterVitals:
+    enabled: true
+  groups:
+    mesh:
+      rules:
+        bandwidthFloor:
+          enabled: true
+        latencyCeiling:
+          enabled: true

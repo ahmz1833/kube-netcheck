@@ -1,0 +1,96 @@
+suite: DaemonSets
+templates: [daemonsets.yaml]
+tests:
+  - it: grants only NET_RAW to the host ICMP prober
+    documentIndex: 0
+    asserts:
+      - equal: {path: spec.template.spec.hostNetwork, value: true}
+      - equal: {path: spec.template.spec.dnsPolicy, value: ClusterFirstWithHostNet}
+      - equal: {path: spec.template.spec.securityContext.runAsUser, value: 0}
+      - equal: {path: spec.template.spec.securityContext.runAsGroup, value: 0}
+      - notExists: {path: spec.template.spec.securityContext.sysctls}
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            capabilities: {drop: [ALL], add: [NET_RAW]}
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [--config, /etc/kube-netcheck/config.yaml]
+      - lengthEqual: {path: "spec.template.spec.containers[0].ports", count: 2}
+  - it: uses ping sockets on the pod network
+    documentIndex: 1
+    asserts:
+      - equal: {path: spec.template.spec.dnsPolicy, value: ClusterFirst}
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsUser: 65532
+            runAsGroup: 65532
+            runAsNonRoot: true
+            seccompProfile: {type: RuntimeDefault}
+            sysctls: [{name: net.ipv4.ping_group_range, value: "65532 65532"}]
+      - notExists: {path: "spec.template.spec.containers[0].securityContext.capabilities.add"}
+      - exists: {path: 'spec.template.metadata.annotations["checksum/config"]'}
+  - it: scopes peer discovery and privileges to the configured mode
+    release: {name: demo}
+    set:
+      mesh.runIn: pod
+    documentIndex: 0
+    asserts:
+      - equal: {path: spec.template.spec.securityContext.runAsUser, value: 65532}
+      - notExists: {path: "spec.template.spec.containers[0].securityContext.capabilities.add"}
+      - lengthEqual: {path: "spec.template.spec.containers[0].ports", count: 1}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: NETCHECK_PEER_SELECTOR
+            value: app.kubernetes.io/name=kube-netcheck,app.kubernetes.io/instance=demo,app.kubernetes.io/component=node
+  - it: honors the MTU protocol even when only TCP is probed
+    set:
+      mesh.protocols: [tcp]
+      mesh.mtu.protocol: icmp
+    documentIndex: 0
+    asserts:
+      - equal: {path: spec.template.spec.securityContext.runAsUser, value: 0}
+      - lengthEqual: {path: "spec.template.spec.containers[0].ports", count: 1}
+  - it: honors per-mode ports, scheduling and environment
+    set:
+      modes.node.enabled: false
+      modes.pod.port: 20001
+      modes.pod.nodeSelector: {disk: fast}
+      modes.pod.tolerations: []
+      modes.pod.extraEnv: [{name: EXTRA, value: sample}]
+      modes.pod.updateStrategy: {type: OnDelete}
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: "spec.template.spec.containers[0].ports[0].containerPort", value: 20001}
+      - equal: {path: spec.template.spec.nodeSelector, value: {disk: fast}}
+      - notExists: {path: spec.template.spec.tolerations}
+      - equal: {path: spec.updateStrategy, value: {type: OnDelete}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: EXTRA, value: sample}
+  - it: rejects a nonzero host surge
+    set:
+      modes.node.updateStrategy.rollingUpdate.maxSurge: 10%
+    asserts:
+      - failedTemplate:
+          errorMessage: node mode requires maxSurge to be zero because the host port is shared
+  - it: keeps Secret values out of the manifest
+    documentIndex: 0
+    set:
+      reputation.enabled: true
+      reputation.providers.http.example:
+        enabled: true
+        url: https://example.com/{ip}
+        scorePath: score
+        secretHeaders: {Key: {secretName: provider, secretKey: token}}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[7].valueFrom.secretKeyRef
+          value: {name: provider, key: token}
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[7].name
+          pattern: ^NETCHECK_HEADER_[A-F0-9]{16}$

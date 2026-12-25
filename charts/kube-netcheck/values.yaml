@@ -228,6 +228,7 @@ alerts:
           levels: {warning: {for: 10m}}
         latencyAnomaly:
           enabled: true
+          window: 5m
           baselineWindow: 24h
           levels: {warning: {ratio: 2, minIncreaseSeconds: 0.05, for: 15m}}
         latencyCeiling:
@@ -322,6 +323,7 @@ alerts:
         rules:
           crashLooping:
             enabled: true
+            window: 5m
             levels: {warning: {for: 15m}}
           replicasMissing: # Deployments, StatefulSets, DaemonSets
             enabled: true
@@ -334,6 +336,7 @@ alerts:
             levels: {critical: {for: 5m}}
           servfail:
             enabled: true
+            window: 5m
             levels:
               warning: {threshold: 0.01, for: 10m}
               critical: {threshold: 0.05, for: 10m}

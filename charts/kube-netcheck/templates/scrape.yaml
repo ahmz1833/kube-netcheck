@@ -1,0 +1,28 @@
+{{- $s := .Values.scrape }}
+{{- if $s.enabled }}
+{{- $vm := eq $s.format "vmservicescrape" }}
+apiVersion: {{ ternary "operator.victoriametrics.com/v1beta1" "monitoring.coreos.com/v1" $vm }}
+kind: {{ ternary "VMServiceScrape" "ServiceMonitor" $vm }}
+metadata:
+  name: {{ include "netcheck.fullname" . }}
+  labels:
+    {{- toYaml (merge (include "netcheck.labels" . | fromYaml) $s.extraLabels) | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "netcheck.selector" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      honorLabels: true
+      interval: {{ $s.interval }}
+      scrapeTimeout: {{ $s.scrapeTimeout }}
+      {{- with $s.relabelings }}
+      {{ ternary "relabelConfigs" "relabelings" $vm }}:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.metricRelabelings }}
+      {{ ternary "metricRelabelConfigs" "metricRelabelings" $vm }}:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

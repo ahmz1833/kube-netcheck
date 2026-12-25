@@ -1,0 +1,798 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "nameOverride": {"type": "string"},
+    "fullnameOverride": {"type": "string"},
+    "clusterDomain": {"type": "string", "minLength": 1},
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string"},
+        "digest": {"type": "string"},
+        "pullPolicy": {"enum": ["IfNotPresent", "Always", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array", "items": {"type": "object"}},
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {"type": "boolean"},
+        "name": {"type": "string"},
+        "annotations": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "rbac": {"type": "object", "additionalProperties": false, "properties": {"create": {"type": "boolean"}}},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "logLevel": {"enum": ["debug", "info", "warn", "error"]},
+    "daemonset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resources": {"type": "object"},
+        "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+        "tolerations": {"type": "array", "items": {"type": "object"}},
+        "affinity": {"type": "object"},
+        "priorityClassName": {"type": "string"},
+        "podLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+        "podAnnotations": {"type": "object", "additionalProperties": {"type": "string"}},
+        "extraEnv": {"type": "array", "items": {"type": "object"}},
+        "updateStrategy": {"type": "object"}
+      }
+    },
+    "modes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"node": {"$ref": "#/definitions/mode"}, "pod": {"$ref": "#/definitions/mode"}},
+      "required": ["node", "pod"]
+    },
+    "ipFamilies": {"type": "array", "items": {"enum": ["ipv4", "ipv6"]}, "uniqueItems": true, "minItems": 1},
+    "mesh": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "runIn": {"enum": ["both", "node", "pod"]},
+        "interval": {"$ref": "#/definitions/interval"},
+        "timeout": {"$ref": "#/definitions/duration"},
+        "protocols": {"type": "array", "items": {"enum": ["udp", "tcp", "http", "icmp"]}, "uniqueItems": true},
+        "maxPeers": {"type": "integer", "minimum": 0},
+        "udp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "burstCount": {"type": "integer", "minimum": 1, "maximum": 1000},
+            "burstSpacing": {"$ref": "#/definitions/duration"},
+            "payloadSize": {"type": "integer", "minimum": 24, "maximum": 65507}
+          }
+        },
+        "mtu": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "interval": {"$ref": "#/definitions/interval"},
+            "protocol": {"enum": ["udp", "icmp"]},
+            "payloadSizes": {
+              "type": "array",
+              "items": {"oneOf": [{"type": "integer", "minimum": 24, "maximum": 65507}, {"enum": ["auto"]}]},
+              "minItems": 1
+            }
+          }
+        },
+        "bandwidth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "runIn": {"enum": ["node", "pod"]},
+            "interval": {"$ref": "#/definitions/bandwidthInterval"},
+            "duration": {"$ref": "#/definitions/duration"},
+            "maxBytes": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "integer", "minimum": 1000000}]},
+            "streams": {"type": "integer", "minimum": 1, "maximum": 32}
+          }
+        }
+      }
+    },
+    "dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "interval": {"$ref": "#/definitions/interval"},
+        "timeout": {"$ref": "#/definitions/duration"},
+        "poisonedCidrs": {"type": "array", "items": {"type": "string"}},
+        "resolvers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "address": {"type": "string"},
+              "protocol": {"enum": ["tcp", "udp"]},
+              "runIn": {"enum": ["both", "node", "pod"]}
+            }
+          }
+        },
+        "queries": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "types": {"type": "array", "items": {"enum": ["auto", "A", "AAAA"]}},
+              "checkPoisoning": {"type": "boolean"},
+              "expect": {"type": "array", "items": {"type": "string"}},
+              "resolvers": {"type": "array", "items": {"type": "string"}},
+              "runIn": {"enum": ["both", "node", "pod"]}
+            },
+            "required": ["name"]
+          }
+        }
+      }
+    },
+    "endpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "interval": {"$ref": "#/definitions/interval"},
+        "timeout": {"$ref": "#/definitions/duration"},
+        "targets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "type": {"enum": ["http", "tcp"]},
+              "url": {"type": "string", "minLength": 1},
+              "address": {"type": "string", "minLength": 1},
+              "timeout": {"$ref": "#/definitions/duration"},
+              "expectedStatus": {"type": "array", "items": {"type": "integer", "minimum": 100, "maximum": 599}},
+              "expectedBodyRegex": {"type": "string"},
+              "headers": {"type": "object", "additionalProperties": {"type": ["string", "null"]}},
+              "followRedirects": {"type": "boolean"},
+              "tlsCheck": {"type": "boolean"},
+              "runIn": {"enum": ["both", "node", "pod"]},
+              "alerts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "down": {"$ref": "#/definitions/thresholdLevels"},
+                  "partiallyDown": {"$ref": "#/definitions/simpleLevels"},
+                  "tlsExpiry": {"$ref": "#/definitions/daysLevels"}
+                }
+              }
+            },
+            "required": ["type"],
+            "anyOf": [{"properties": {"type": {"enum": ["http"]}}, "required": ["url"]}, {"properties": {"type": {"enum": ["tcp"]}}, "required": ["address"]}]
+          }
+        }
+      }
+    },
+    "reputation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "ipLookupInterval": {"$ref": "#/definitions/interval"},
+        "checkInterval": {"$ref": "#/definitions/interval"},
+        "timeout": {"$ref": "#/definitions/duration"},
+        "ipLookupUrls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ipv4": {"type": "array", "items": {"type": "string"}},
+            "ipv6": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "expectedIps": {"type": "object", "additionalProperties": {"type": ["array", "null"], "items": {"type": "string"}}},
+        "providers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dnsbl": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "resolver": {"type": "string"},
+                "zones": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": ["object", "null"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "zone": {"type": "string", "minLength": 1},
+                      "ipFamilies": {"type": "array", "items": {"enum": ["ipv4", "ipv6"]}, "uniqueItems": true, "minItems": 1},
+                      "categories": {
+                        "type": "object",
+                        "additionalProperties": {"type": ["array", "null"], "items": {"type": "string"}}
+                      }
+                    },
+                    "required": ["zone"]
+                  }
+                }
+              }
+            },
+            "http": {
+              "type": "object",
+              "additionalProperties": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {"type": "boolean"},
+                  "url": {"type": "string"},
+                  "headers": {"type": "object", "additionalProperties": {"type": ["string", "null"]}},
+                  "secretHeaders": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": ["object", "null"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "secretName": {"type": "string", "minLength": 1},
+                        "secretKey": {"type": "string", "minLength": 1}
+                      },
+                      "required": ["secretName", "secretKey"]
+                    }
+                  },
+                  "scorePath": {"type": "string"},
+                  "listedAbove": {"type": "number"}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "scrape": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "format": {"enum": ["servicemonitor", "vmservicescrape"]},
+        "interval": {"$ref": "#/definitions/window"},
+        "scrapeTimeout": {"$ref": "#/definitions/window"},
+        "extraLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+        "relabelings": {"type": "array", "items": {"type": "object"}},
+        "metricRelabelings": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "alerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "format": {"enum": ["prometheusrule", "vmrule"]},
+        "namespace": {"type": "string"},
+        "extraLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+        "ruleLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+        "ruleAnnotations": {"type": "object", "additionalProperties": {"type": "string"}},
+        "runbookUrl": {"type": "string"},
+        "evaluationInterval": {"anyOf": [{"enum": [""]}, {"$ref": "#/definitions/window"}]},
+        "selectors": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "global": {"type": "string"},
+            "nodeExporter": {"type": "string"},
+            "kubeStateMetrics": {"type": "string"},
+            "coredns": {"type": "string"},
+            "workloadNamespaces": {"type": "string"}
+          }
+        },
+        "groups": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mesh": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "rules": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "targetUnreachable": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/peerLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "sourceIsolated": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/peerLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "pairUnreachable": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "protocolDown": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "icmpDown": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "packetLoss": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "enabled": {"type": "boolean"},
+                        "levels": {"$ref": "#/definitions/thresholdLevels"},
+                        "window": {"$ref": "#/definitions/window"}
+                      },
+                      "required": ["enabled", "levels", "window"]
+                    },
+                    "mtuBlackhole": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "latencyAnomaly": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "enabled": {"type": "boolean"},
+                        "levels": {"$ref": "#/definitions/anomalyLevels"},
+                        "window": {"$ref": "#/definitions/window"},
+                        "baselineWindow": {"$ref": "#/definitions/window"}
+                      },
+                      "required": ["enabled", "levels", "window", "baselineWindow"]
+                    },
+                    "latencyCeiling": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/latencyLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "bandwidthDrop": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "enabled": {"type": "boolean"},
+                        "levels": {"$ref": "#/definitions/ratioLevels"},
+                        "baselineWindow": {"$ref": "#/definitions/window"}
+                      },
+                      "required": ["enabled", "levels", "baselineWindow"]
+                    },
+                    "bandwidthFloor": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/bitsPerSecondLevels"}},
+                      "required": ["enabled", "levels"]
+                    }
+                  },
+                  "required": ["targetUnreachable", "sourceIsolated", "pairUnreachable", "protocolDown", "icmpDown", "packetLoss", "mtuBlackhole", "latencyAnomaly", "latencyCeiling", "bandwidthDrop", "bandwidthFloor"]
+                }
+              },
+              "required": ["enabled", "rules"]
+            },
+            "dns": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "rules": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "poisoned": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "enabled": {"type": "boolean"},
+                        "levels": {"$ref": "#/definitions/simpleLevels"},
+                        "window": {"$ref": "#/definitions/window"}
+                      },
+                      "required": ["enabled", "levels", "window"]
+                    },
+                    "clusterResolverDown": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "externalResolverDown": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "answerMismatch": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    }
+                  },
+                  "required": ["poisoned", "clusterResolverDown", "externalResolverDown", "answerMismatch"]
+                }
+              },
+              "required": ["enabled", "rules"]
+            },
+            "endpoints": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "rules": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "down": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/thresholdLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "partiallyDown": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "tlsExpiry": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/daysLevels"}},
+                      "required": ["enabled", "levels"]
+                    }
+                  },
+                  "required": ["down", "partiallyDown", "tlsExpiry"]
+                }
+              },
+              "required": ["enabled", "rules"]
+            },
+            "reputation": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "rules": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "unexpectedIp": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "ipChanged": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "enabled": {"type": "boolean"},
+                        "levels": {"$ref": "#/definitions/simpleLevels"},
+                        "window": {"$ref": "#/definitions/window"}
+                      },
+                      "required": ["enabled", "levels", "window"]
+                    },
+                    "listed": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "policyListed": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
+                    "stale": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/ageSecondsLevels"}},
+                      "required": ["enabled", "levels"]
+                    }
+                  },
+                  "required": ["unexpectedIp", "ipChanged", "listed", "policyListed", "stale"]
+                }
+              },
+              "required": ["enabled", "rules"]
+            },
+            "prober": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "rules": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "missing": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    }
+                  },
+                  "required": ["missing"]
+                }
+              },
+              "required": ["enabled", "rules"]
+            }
+          },
+          "required": ["mesh", "dns", "endpoints", "reputation", "prober"]
+        },
+        "clusterVitals": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "groups": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "node": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {"type": "boolean"},
+                    "rules": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "notReady": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                          "required": ["enabled", "levels"]
+                        },
+                        "diskFree": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "enabled": {"type": "boolean"},
+                            "levels": {"$ref": "#/definitions/thresholdLevels"},
+                            "filesystemSelector": {"type": "string"}
+                          },
+                          "required": ["enabled", "levels", "filesystemSelector"]
+                        },
+                        "memoryAvailable": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/thresholdLevels"}},
+                          "required": ["enabled", "levels"]
+                        }
+                      },
+                      "required": ["notReady", "diskFree", "memoryAvailable"]
+                    }
+                  },
+                  "required": ["enabled", "rules"]
+                },
+                "workloads": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {"type": "boolean"},
+                    "rules": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "crashLooping": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "enabled": {"type": "boolean"},
+                            "levels": {"$ref": "#/definitions/simpleLevels"},
+                            "window": {"$ref": "#/definitions/window"}
+                          },
+                          "required": ["enabled", "levels", "window"]
+                        },
+                        "replicasMissing": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                          "required": ["enabled", "levels"]
+                        }
+                      },
+                      "required": ["crashLooping", "replicasMissing"]
+                    }
+                  },
+                  "required": ["enabled", "rules"]
+                },
+                "coredns": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {"type": "boolean"},
+                    "rules": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "down": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                          "required": ["enabled", "levels"]
+                        },
+                        "servfail": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "enabled": {"type": "boolean"},
+                            "levels": {"$ref": "#/definitions/thresholdLevels"},
+                            "window": {"$ref": "#/definitions/window"}
+                          },
+                          "required": ["enabled", "levels", "window"]
+                        }
+                      },
+                      "required": ["down", "servfail"]
+                    }
+                  },
+                  "required": ["enabled", "rules"]
+                }
+              },
+              "required": ["node", "workloads", "coredns"]
+            }
+          }
+        },
+        "extraGroups": {"type": "array", "items": {"type": "object"}}
+      }
+    }
+  },
+  "required": ["nameOverride", "fullnameOverride", "clusterDomain", "image", "imagePullSecrets", "serviceAccount", "rbac", "port", "logLevel", "daemonset", "modes", "ipFamilies", "mesh", "dns", "endpoints", "reputation", "scrape", "alerts"],
+  "definitions": {
+    "duration": {"type": "string", "pattern": "^(([0-9]+(\\.[0-9]+)?(h|m|s|ms|us|µs|ns))+)$"},
+    "window": {"type": "string", "pattern": "^(([0-9]+(y|w|d|h|m|s|ms))+)$"},
+    "interval": {
+      "type": "string",
+      "pattern": "^(1h(0m)?(0s)?|60m(0s)?|([1-9]|[1-5][0-9])m([1-5]?[0-9](\\.[0-9]+)?s)?|([1-9][0-9]{0,2}|[12][0-9]{3}|3[0-5][0-9]{2})(\\.[0-9]+)?s|3600s|([1-9][0-9]{3,5}|[12][0-9]{6}|3[0-5][0-9]{5}|3600000)ms)$"
+    },
+    "mode": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535},
+        "resources": {"type": "object"},
+        "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+        "tolerations": {"type": "array", "items": {"type": "object"}},
+        "affinity": {"type": "object"},
+        "priorityClassName": {"type": "string"},
+        "podLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+        "podAnnotations": {"type": "object", "additionalProperties": {"type": "string"}},
+        "extraEnv": {"type": "array", "items": {"type": "object"}},
+        "updateStrategy": {"type": "object"}
+      },
+      "required": ["enabled"]
+    },
+    "bandwidthInterval": {
+      "type": "string",
+      "pattern": "^(24h(0m)?(0s)?|([1-9]|1[0-9]|2[0-3])h([1-5]?[0-9]m)?([1-5]?[0-9]s)?|([1-9][0-9]{0,2}|1[0-3][0-9]{2}|14[0-3][0-9])m([1-5]?[0-9]s)?|1440m|([1-9][0-9]{0,3}|[1-7][0-9]{4}|8[0-5][0-9]{3}|86[0-3][0-9]{2}|86400)s)$"
+    },
+    "peerLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "for": {"$ref": "#/definitions/window"},
+          "threshold": {"type": "number", "minimum": 0, "maximum": 1},
+          "minPeers": {"type": "integer", "minimum": 1}
+        },
+        "anyOf": [{"required": ["threshold", "minPeers"]}, {"required": ["enabled"], "properties": {"enabled": {"enum": [false]}}}]
+      }
+    },
+    "simpleLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {"enabled": {"type": "boolean"}, "for": {"$ref": "#/definitions/window"}}
+      }
+    },
+    "thresholdLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "for": {"$ref": "#/definitions/window"},
+          "threshold": {"type": "number", "minimum": 0, "maximum": 1}
+        },
+        "anyOf": [{"required": ["threshold"]}, {"required": ["enabled"], "properties": {"enabled": {"enum": [false]}}}]
+      }
+    },
+    "anomalyLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "for": {"$ref": "#/definitions/window"},
+          "ratio": {"type": "number", "minimum": 0},
+          "minIncreaseSeconds": {"type": "number", "minimum": 0}
+        },
+        "anyOf": [{"required": ["ratio", "minIncreaseSeconds"]}, {"required": ["enabled"], "properties": {"enabled": {"enum": [false]}}}]
+      }
+    },
+    "latencyLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "for": {"$ref": "#/definitions/window"},
+          "threshold": {"type": "number", "minimum": 0}
+        },
+        "anyOf": [{"required": ["threshold"]}, {"required": ["enabled"], "properties": {"enabled": {"enum": [false]}}}]
+      }
+    },
+    "ratioLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "for": {"$ref": "#/definitions/window"},
+          "ratio": {"type": "number", "minimum": 0}
+        },
+        "anyOf": [{"required": ["ratio"]}, {"required": ["enabled"], "properties": {"enabled": {"enum": [false]}}}]
+      }
+    },
+    "bitsPerSecondLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "for": {"$ref": "#/definitions/window"},
+          "bitsPerSecond": {"type": "number", "minimum": 0}
+        },
+        "anyOf": [{"required": ["bitsPerSecond"]}, {"required": ["enabled"], "properties": {"enabled": {"enum": [false]}}}]
+      }
+    },
+    "daysLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "for": {"$ref": "#/definitions/window"},
+          "days": {"type": "number", "minimum": 0}
+        },
+        "anyOf": [{"required": ["days"]}, {"required": ["enabled"], "properties": {"enabled": {"enum": [false]}}}]
+      }
+    },
+    "ageSecondsLevels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "for": {"$ref": "#/definitions/window"},
+          "ageSeconds": {"type": "integer", "minimum": 1}
+        },
+        "anyOf": [{"required": ["ageSeconds"]}, {"required": ["enabled"], "properties": {"enabled": {"enum": [false]}}}]
+      }
+    }
+  }
+}

@@ -1,0 +1,141 @@
+{{- $v := .Values }}
+{{- $mesh := $v.mesh }}
+{{- $image := $v.image }}
+{{- $checksum := include "netcheck.config" . | sha256sum }}
+{{- range $mode, $settings := $v.modes }}
+{{- if $settings.enabled }}
+{{- $ds := deepCopy $v.daemonset }}
+{{- range $key, $value := $settings }}
+  {{- $_ := set $ds $key $value }}
+{{- end }}
+{{- $node := eq $mode "node" }}
+{{- $surge := ($ds.updateStrategy.rollingUpdate).maxSurge | default 0 | toString }}
+{{- if and $node (not (regexMatch "^0+%?$" $surge)) }}
+  {{- fail "node mode requires maxSurge to be zero because the host port is shared" }}
+{{- end }}
+{{- $port := default $v.port $ds.port }}
+{{- $active := and $mesh.enabled (has $mesh.runIn (list "both" $mode)) }}
+{{- $icmp := and $active (or (has "icmp" $mesh.protocols) (and $mesh.mtu.enabled (eq $mesh.mtu.protocol "icmp"))) }}
+{{- $udp := and $active (or (has "udp" $mesh.protocols) (and $mesh.mtu.enabled (eq $mesh.mtu.protocol "udp"))) }}
+{{- $root := and $node $icmp }}
+{{- $selector := include "netcheck.selector" $ | fromYaml }}
+{{- $_ := set $selector "app.kubernetes.io/component" $mode }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "netcheck.fullname" $ }}-{{ $mode }}
+  labels:
+    {{- include "netcheck.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $mode }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml $selector | nindent 6 }}
+  updateStrategy:
+    {{- toYaml $ds.updateStrategy | nindent 4 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml (merge $selector $ds.podLabels) | nindent 8 }}
+      annotations:
+        {{- toYaml (merge (dict "checksum/config" $checksum) $ds.podAnnotations) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "netcheck.account" $ }}
+      hostNetwork: {{ $node }}
+      dnsPolicy: {{ ternary "ClusterFirstWithHostNet" "ClusterFirst" $node }}
+      securityContext:
+        runAsNonRoot: {{ not $root }}
+        runAsUser: {{ ternary 0 65532 $root }}
+        runAsGroup: {{ ternary 0 65532 $root }}
+        seccompProfile:
+          type: RuntimeDefault
+        {{- if and (not $node) $icmp }}
+        sysctls:
+          - name: net.ipv4.ping_group_range
+            value: "65532 65532"
+        {{- end }}
+      {{- with $v.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ds.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- range $field := list "nodeSelector" "tolerations" "affinity" }}
+      {{- with index $ds $field }}
+      {{ $field }}:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}
+      containers:
+        - name: kube-netcheck
+          image: {{ printf "%s%s" $image.repository (ternary (printf "@%s" $image.digest) (printf ":%s" (default $.Chart.AppVersion $image.tag)) (ne $image.digest "")) | quote }}
+          imagePullPolicy: {{ $image.pullPolicy }}
+          args: ["--config", "/etc/kube-netcheck/config.yaml"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              {{- if $root }}
+              add: ["NET_RAW"]
+              {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+              protocol: TCP
+            {{- if $udp }}
+            - name: udp
+              containerPort: {{ $port }}
+              protocol: UDP
+            {{- end }}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          env:
+            - name: NETCHECK_MODE
+              value: {{ $mode | quote }}
+            - name: NETCHECK_PORT
+              value: {{ $port | quote }}
+            - name: NETCHECK_LOG_LEVEL
+              value: {{ $v.logLevel | quote }}
+            - name: NETCHECK_PEER_SELECTOR
+              value: "app.kubernetes.io/name={{ include "netcheck.name" $ }},app.kubernetes.io/instance={{ $.Release.Name }},app.kubernetes.io/component={{ $mode }}"
+            {{- range $name, $path := dict "NODE_NAME" "spec.nodeName" "POD_NAMESPACE" "metadata.namespace" "POD_IPS" "status.podIPs" }}
+            - name: {{ $name }}
+              valueFrom:
+                fieldRef:
+                  fieldPath: {{ $path }}
+            {{- end }}
+            {{- if and $node $v.reputation.enabled }}
+            {{- range $provider, $settings := $v.reputation.providers.http }}
+            {{- if and $settings $settings.enabled }}
+            {{- range $header, $secret := $settings.secretHeaders }}
+            {{- if $secret }}
+            - name: {{ include "netcheck.secretEnv" (list $provider $header) }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret.secretName | quote }}
+                  key: {{ $secret.secretKey | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with $ds.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml $ds.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kube-netcheck
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "netcheck.fullname" $ }}
+{{- end }}
+{{- end }}

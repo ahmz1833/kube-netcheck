@@ -1,0 +1,57 @@
+suite: Alert rules
+templates: [rules.yaml]
+set:
+  alerts.enabled: true
+tests:
+  - it: suppresses disabled modules and optional mesh checks
+    set:
+      dns.enabled: false
+      mesh.mtu.enabled: false
+    asserts:
+      - isKind: {of: PrometheusRule}
+      - lengthEqual: {path: spec.groups, count: 2}
+      - equal: {path: "spec.groups[0].name", value: netcheck.mesh}
+      - lengthEqual: {path: "spec.groups[0].rules", count: 8}
+      - equal: {path: "spec.groups[1].name", value: netcheck.prober}
+  - it: renders custom severity, selector and runbook with VMRule
+    set:
+      alerts.format: vmrule
+      alerts.namespace: monitoring
+      alerts.selectors.global: cluster="test"
+      alerts.runbookUrl: https://example.org/alerts/
+      alerts.groups.prober.rules.missing.levels.warning: null
+      alerts.groups.prober.rules.missing.levels.page: {for: 2m}
+      mesh.enabled: false
+      dns.enabled: false
+    asserts:
+      - isKind: {of: VMRule}
+      - equal: {path: metadata.namespace, value: monitoring}
+      - lengthEqual: {path: "spec.groups[0].rules", count: 1}
+      - equal: {path: "spec.groups[0].rules[0].labels.severity", value: page}
+      - equal: {path: "spec.groups[0].rules[0].expr", value: 'absent(netcheck_build_info{cluster="test"})'}
+      - equal: {path: "spec.groups[0].rules[0].annotations.runbook_url", value: https://example.org/alerts/NetcheckProberMissing}
+  - it: omits empty rule groups and objects
+    set:
+      alerts.groups.prober.rules.missing.levels.warning.enabled: false
+      alerts.groups.mesh.enabled: false
+      alerts.groups.dns.enabled: false
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: uses ping for pair diagnosis in an ICMP-only mesh
+    set:
+      dns.enabled: false
+      mesh.protocols: [icmp]
+    asserts:
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: 'protocol=~"icmp"'
+  - it: checks certificate expiry on TCP targets with TLS
+    set:
+      mesh.enabled: false
+      dns.enabled: false
+      endpoints.targets.mail: {type: tcp, address: mail.example.org:465, tlsCheck: true}
+    asserts:
+      - equal: {path: "spec.groups[0].rules[2].alert", value: NetcheckEndpointsTlsExpiry}
+      - matchRegex:
+          path: spec.groups[0].rules[2].expr
+          pattern: 'netcheck_endpoint_tls_not_after_timestamp_seconds\{target="mail"\}'

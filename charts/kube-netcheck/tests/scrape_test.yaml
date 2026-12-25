@@ -1,0 +1,22 @@
+suite: Scrape objects
+templates: [scrape.yaml]
+set:
+  scrape.enabled: true
+  scrape.relabelings: [{action: keep}]
+  scrape.metricRelabelings: [{action: drop}]
+tests:
+  - it: uses Prometheus endpoint fields
+    asserts:
+      - isKind: {of: ServiceMonitor}
+      - equal: {path: "spec.endpoints[0].honorLabels", value: true}
+      - exists: {path: "spec.endpoints[0].relabelings"}
+      - exists: {path: "spec.endpoints[0].metricRelabelings"}
+  - it: uses VictoriaMetrics endpoint fields
+    set:
+      scrape.format: vmservicescrape
+    asserts:
+      - isKind: {of: VMServiceScrape}
+      - equal: {path: "spec.endpoints[0].honorLabels", value: true}
+      - exists: {path: "spec.endpoints[0].relabelConfigs"}
+      - exists: {path: "spec.endpoints[0].metricRelabelConfigs"}
+      - notExists: {path: "spec.endpoints[0].relabelings"}

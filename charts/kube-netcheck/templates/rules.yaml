@@ -1,0 +1,37 @@
+{{- $v := .Values -}}
+{{- $alerts := $v.alerts -}}
+{{- if $alerts.enabled -}}
+{{- $groups := list -}}
+{{- $definitions := deepCopy $alerts.groups -}}
+{{- if $alerts.clusterVitals.enabled -}}
+  {{- $_ := merge $definitions $alerts.clusterVitals.groups -}}
+{{- end -}}
+{{- range $name, $group := $definitions -}}
+  {{- $module := index $v $name -}}
+  {{- if and $group.enabled (or (not $module) $module.enabled) (or (ne $name "reputation") $v.modes.node.enabled) -}}
+    {{- $context := dict "values" $v "name" $name "rules" $group.rules "output" list "selectors" $alerts.selectors -}}
+    {{- include (printf "netcheck.rules.%s" $name) $context -}}
+    {{- if $context.output -}}
+      {{- $group := dict "name" (printf "netcheck.%s" $name) "rules" $context.output -}}
+      {{- with $alerts.evaluationInterval -}}
+        {{- $_ := set $group "interval" . -}}
+      {{- end -}}
+      {{- $groups = append $groups $group -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $groups = concat $groups $alerts.extraGroups -}}
+{{- if $groups }}
+{{- $vm := eq $alerts.format "vmrule" }}
+apiVersion: {{ ternary "operator.victoriametrics.com/v1beta1" "monitoring.coreos.com/v1" $vm }}
+kind: {{ ternary "VMRule" "PrometheusRule" $vm }}
+metadata:
+  name: {{ include "netcheck.fullname" . }}
+  namespace: {{ default .Release.Namespace $alerts.namespace }}
+  labels:
+    {{- toYaml (merge (include "netcheck.labels" . | fromYaml) $alerts.extraLabels) | nindent 4 }}
+spec:
+  groups:
+    {{- toYaml $groups | nindent 4 }}
+{{- end }}
+{{- end }}

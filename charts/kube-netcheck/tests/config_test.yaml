@@ -1,0 +1,31 @@
+suite: Prober configuration
+templates: [configmap.yaml]
+tests:
+  - it: templates only DNS names and drops chart-only keys and null entries
+    set:
+      clusterDomain: example.org
+      dns.queries.public: null
+      endpoints.targets.web:
+        type: http
+        url: https://example.org/
+        headers: {X-Test: '{{ .Values.clusterDomain }}'}
+        alerts:
+          down: {page: {threshold: 0.6, for: 1m}}
+      reputation.providers.http.example:
+        enabled: true
+        url: https://example.org/{ip}
+        scorePath: score
+        secretHeaders: {Key: {secretName: provider, secretKey: token}}
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: kubernetes.default.svc.example.org.
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: '\{\{ .Values.clusterDomain \}\}'
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'Key: NETCHECK_HEADER_[A-F0-9]{16}'
+      - notMatchRegex:
+          path: data["config.yaml"]
+          pattern: 'public:|secretHeaders:|secretName:|alerts:'

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: kube-netcheck
+description: Probe Kubernetes node and pod connectivity, DNS, endpoints and egress IP reputation.
+type: application
+version: 0.0.0 # x-release-please-version
+appVersion: "0.0.0" # x-release-please-version
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/ahmz1833/kube-netcheck
+sources:
+  - https://github.com/ahmz1833/kube-netcheck
+keywords: [networking, monitoring, dns, prometheus, victoriametrics]
+maintainers:
+  - name: ahmz1833
+    url: https://github.com/ahmz1833
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/category: monitoring-logging

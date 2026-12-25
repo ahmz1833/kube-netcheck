@@ -1,0 +1,3 @@
+Check rollout and placement with
+  kubectl -n {{ .Release.Namespace }} get daemonsets,pods -l app.kubernetes.io/instance={{ .Release.Name }}
+Allow probe traffic between peers and restrict metrics access to trusted scrapers.
