@@ -4,6 +4,7 @@ The chart emits PrometheusRule or VMRule objects when `alerts.enabled` is true. 
 
 | Alert | Meaning | First step |
 |---|---|---|
+| `NetcheckMeshDown` | Almost every pair fails in a mode and IP family. The per-node and pair alerts stay quiet meanwhile. | Check that the prober port is open between nodes. |
 | `NetcheckMeshTargetUnreachable` | Enough distinct sources fail to reach one target in a mode and IP family. | Check the target’s health and inbound firewall. |
 | `NetcheckMeshSourceIsolated` | One source fails to reach enough distinct peers. | Inspect its routes and outbound filtering. |
 | `NetcheckMeshPairUnreachable` | All selected non-ICMP protocols fail in one direction without a wider outage. An ICMP-only mesh uses ping. | Test the same direction and address family from the source. |
@@ -11,7 +12,7 @@ The chart emits PrometheusRule or VMRule objects when `alerts.enabled` is true. 
 | `NetcheckMeshIcmpDown` | Ping fails. | Verify whether the target accepts echo requests. |
 | `NetcheckMeshPacketLoss` | The fraction of lost UDP packets exceeds the limit. | Inspect interface drop counters and congestion. |
 | `NetcheckMeshMtuBlackhole` | Small packets pass but a large packet disappears without an ICMP error. | Check path MTU and ICMP filtering. |
-| `NetcheckMeshLatencyAnomaly` | Recent mean latency exceeds both the relative and absolute increases over the historical median. | Compare routes and link utilization with the baseline. |
+| `NetcheckMeshLatencyAnomaly` | Recent median latency exceeds both the relative and absolute increases over the historical median. Pairs without `minHistory` of data are skipped. | Compare routes and link utilization with the baseline. |
 | `NetcheckMeshLatencyCeiling` | A protocol’s round-trip time exceeds the fixed limit. | Recheck the path with that protocol. |
 | `NetcheckMeshBandwidthDrop` | Measured throughput falls below a fraction of its historical median. | Check competing traffic and CPU pressure. |
 | `NetcheckMeshBandwidthFloor` | Throughput falls below the configured bits per second. | Check link load and the test byte cap. |

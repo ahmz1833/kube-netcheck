@@ -7,13 +7,22 @@
 {{- $working := printf "max by (%s) (%s)" $pair $up -}}
 {{- $failed := printf "(%s == bool 0)" $working -}}
 {{- $uncovered := printf "(%s == 0)" $working -}}
+{{- $meshDown := "" -}}
 {{- if $protocols -}}
+  {{- $scope := "cluster, mode, family" -}}
+  {{- range $severity, $level := include "netcheck.levels" (list .rules.down .rules.down.levels) | fromYaml -}}
+    {{- $expr := printf "avg by (%s) (%s) >= %v\nand count by (%s) (max by (%s, source_node) (%s) == 1) >= %v" $scope $failed $level.threshold $scope $scope $failed $level.minNodes -}}
+    {{- $meshDown = printf "%s\nunless on (%s) (%s)" $meshDown $scope $expr -}}
+    {{- include "netcheck.add" (list $ "down" $severity $level $expr "Nodes cannot reach each other ({{ $labels.mode }}, {{ $labels.family }})" "Check that firewalls and network policies allow the prober port between nodes.") -}}
+  {{- end -}}
+  {{- $uncovered = print $uncovered $meshDown -}}
   {{- range $key, $node := dict "targetUnreachable" "target_node" "sourceIsolated" "source_node" -}}
     {{- $rule := index $.rules $key -}}
     {{- $by := printf "cluster, mode, family, %s" $node -}}
     {{- range $severity, $level := include "netcheck.levels" (list $rule $rule.levels) | fromYaml -}}
       {{- $expr := printf "avg by (%s) (%s) >= %v\nand sum by (%s) (%s) >= %v" $by $failed $level.threshold $by $failed $level.minPeers -}}
       {{- $uncovered = printf "%s\nunless on (%s) (%s)" $uncovered $by $expr -}}
+      {{- $expr = print $expr $meshDown -}}
       {{- if eq $key "targetUnreachable" -}}
         {{- include "netcheck.add" (list $ $key $severity $level $expr "Multiple peers cannot reach {{ $labels.target_node }}" "Check the target node and inbound traffic for {{ $labels.mode }} over {{ $labels.family }}.") -}}
       {{- else -}}
@@ -51,10 +60,10 @@
       {{- $expr := printf "%s == 1" (include "netcheck.metric" (list $ "netcheck_mesh_mtu_blackhole")) -}}
       {{- include "netcheck.add" (concat $args (list $expr (printf "MTU blackhole %s" $path) "Check path MTU and ICMP errors for payload size {{ $labels.size }}.")) -}}
     {{- else if and (eq $key "latencyAnomaly") $protocols -}}
-      {{- $recent := printf "avg_over_time(%s[%s])" $rtt $rule.window -}}
+      {{- $recent := printf "quantile_over_time(0.5, %s[%s])" $rtt $rule.window -}}
       {{- $baseline := printf "quantile_over_time(0.5, %s[%s])" $rtt $rule.baselineWindow -}}
-      {{- $expr := printf "%s > %v * %s\nand %s - %s > %v" $recent $level.ratio $baseline $recent $baseline $level.minIncreaseSeconds -}}
-      {{- include "netcheck.add" (concat $args (list $expr (printf "Unusual {{ $labels.protocol }} latency %s" $path) "Compare the recent round trip with the historical median.")) -}}
+      {{- $expr := printf "%s > %v * %s\nand %s - %s > %v\nand present_over_time(%s[%s] offset %s)" $recent $level.ratio $baseline $recent $baseline $level.minIncreaseSeconds $rtt $rule.baselineWindow $rule.minHistory -}}
+      {{- include "netcheck.add" (concat $args (list $expr (printf "Unusual {{ $labels.protocol }} latency %s" $path) "Check for congestion or a route change on this path.")) -}}
     {{- else if and (eq $key "latencyCeiling") $protocols -}}
       {{- include "netcheck.add" (concat $args (list (printf "%s > %v" $rtt $level.threshold) (printf "High {{ $labels.protocol }} latency %s" $path) "Inspect congestion and route changes.")) -}}
     {{- else if and (eq $key "bandwidthDrop") $mesh.bandwidth.enabled -}}

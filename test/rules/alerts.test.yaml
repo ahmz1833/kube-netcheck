@@ -298,3 +298,91 @@ tests:
       - eval_time: 18m
         alertname: NetcheckMeshIcmpDown
         exp_alerts: []
+
+  - name: Retransmits on a lossy link are not a latency anomaly
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_rtt_seconds{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0.08x500 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 1.08 0.08 0.08 0.08 
+    alert_rule_test:
+      - eval_time: 555m
+        alertname: NetcheckMeshLatencyAnomaly
+        exp_alerts: []
+
+  - name: A new pair has no latency baseline yet
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_rtt_seconds{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0.08x100 0.3x40
+    alert_rule_test:
+      - eval_time: 130m
+        alertname: NetcheckMeshLatencyAnomaly
+        exp_alerts: []
+
+  - name: A lasting latency increase over an established baseline
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_rtt_seconds{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0.08x500 0.3x40
+    alert_rule_test:
+      - eval_time: 530m
+        alertname: NetcheckMeshLatencyAnomaly
+        exp_alerts:
+          - exp_labels: {mode: node, family: ipv4, source_node: a, target_node: b, protocol: tcp, severity: warning}
+            exp_annotations:
+              summary: Unusual tcp latency from a to b (node, ipv4)
+              description: Check for congestion or a route change on this path.
+
+  - name: A blocked prober port raises one alert
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x20
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="c",protocol="tcp"}
+        values: 0x20
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="b",target_node="a",protocol="tcp"}
+        values: 0x20
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="b",target_node="c",protocol="tcp"}
+        values: 0x20
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="c",target_node="a",protocol="tcp"}
+        values: 0x20
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="c",target_node="b",protocol="tcp"}
+        values: 0x20
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetcheckMeshDown
+        exp_alerts:
+          - exp_labels: {mode: node, family: ipv4, severity: critical}
+            exp_annotations:
+              summary: Nodes cannot reach each other (node, ipv4)
+              description: Check that firewalls and network policies allow the prober port between nodes.
+      - eval_time: 10m
+        alertname: NetcheckMeshTargetUnreachable
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: NetcheckMeshSourceIsolated
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: NetcheckMeshPairUnreachable
+        exp_alerts: []
+
+  - name: The last reporting node is isolated rather than the whole mesh down
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x20
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="c",protocol="tcp"}
+        values: 0x20
+      - series: netcheck_mesh_peer_up{mode="node",family="ipv4",source_node="a",target_node="d",protocol="tcp"}
+        values: 0x20
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetcheckMeshDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: NetcheckMeshSourceIsolated
+        exp_alerts:
+          - exp_labels: {mode: node, family: ipv4, source_node: a, severity: critical}
+            exp_annotations:
+              summary: a cannot reach multiple peers
+              description: Check outbound routing and filtering for node over ipv4.
