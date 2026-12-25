@@ -28,17 +28,18 @@ type Server struct {
 
 // Listen binds TCP and UDP to each address only, so that a host-network prober is not
 // reachable on the node's other interfaces.
-func Listen(addrs []netip.Addr, port uint16, reg *prometheus.Registry) (*Server, error) {
+func Listen(ctx context.Context, addrs []netip.Addr, port uint16, reg *prometheus.Registry) (*Server, error) {
 	s := &Server{mux: http.NewServeMux()}
+	var lc net.ListenConfig
 	for _, a := range addrs {
 		target := netip.AddrPortFrom(a, port).String()
-		l, err := net.Listen("tcp", target)
+		l, err := lc.Listen(ctx, "tcp", target)
 		if err != nil {
 			s.close()
 			return nil, err
 		}
 		s.listeners = append(s.listeners, l)
-		p, err := net.ListenPacket("udp", target)
+		p, err := lc.ListenPacket(ctx, "udp", target)
 		if err != nil {
 			s.close()
 			return nil, err

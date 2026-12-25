@@ -65,7 +65,7 @@ func run(ctx context.Context, path string) error {
 
 	m := metrics.New(pod.node, string(pod.mode))
 	m.BuildInfo.WithLabelValues(version, revision).Set(1)
-	srv, err := server.Listen(pod.listenAddrs(), pod.port, m.Registry)
+	srv, err := server.Listen(ctx, pod.listenAddrs(), pod.port, m.Registry)
 	if err != nil {
 		return err
 	}

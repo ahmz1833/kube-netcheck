@@ -4,6 +4,7 @@ package mesh
 import (
 	"cmp"
 	"context"
+	"errors"
 	"hash/fnv"
 	"log/slog"
 	"net"
@@ -218,7 +219,7 @@ func (m *Mesh) runBandwidth(ctx context.Context) {
 			}
 			rate, err := m.sender.Measure(ctx, netip.AddrPortFrom(addr, m.port).String())
 			switch {
-			case err == bandwidth.ErrBusy:
+			case errors.Is(err, bandwidth.ErrBusy):
 				queue = append(queue, l)
 				if !schedule.Sleep(ctx, schedule.Jitter(2*time.Second)) {
 					return
