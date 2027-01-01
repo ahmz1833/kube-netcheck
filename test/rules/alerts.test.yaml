@@ -386,3 +386,96 @@ tests:
             exp_annotations:
               summary: a cannot reach multiple peers
               description: Check outbound routing and filtering for node over ipv4.
+
+  - name: A sustained pod-only failure clears when the node probe fails or the pod recovers
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{cluster="one",mode="pod",family="ipv4",source_node="a",target_node="b",protocol="tcp",instance="prober-pod"}
+        values: 0x12 1x3
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp",instance="prober-node"}
+        values: 1x5 0 1x9
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: NetcheckMeshPodPathDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: NetcheckMeshPodPathDown
+        exp_alerts: &podPath
+          - exp_labels: {cluster: one, mode: pod, family: ipv4, source_node: a, target_node: b, protocol: tcp, severity: warning}
+            exp_annotations:
+              summary: tcp failed from a to b (pod, ipv4) while the node probe succeeded
+              description: Check pod routing, network policies and path MTU.
+      - eval_time: 6m
+        alertname: NetcheckMeshPodPathDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: NetcheckMeshPodPathDown
+        exp_alerts: *podPath
+      - eval_time: 13m
+        alertname: NetcheckMeshPodPathDown
+        exp_alerts: []
+
+  - name: No matching node success for the same cluster, family, direction and protocol
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{cluster="one",mode="pod",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv6",source_node="a",target_node="b",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv4",source_node="b",target_node="a",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv4",source_node="a",target_node="b",protocol="udp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="pod",family="ipv4",source_node="a",target_node="b",protocol="icmp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv4",source_node="a",target_node="b",protocol="icmp"}
+        values: 1x10
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: NetcheckMeshPodPathDown
+        exp_alerts: []
+
+  - name: Mesh-wide pod failure suppresses path alerts only in the affected cluster
+    interval: 1m
+    input_series:
+      - series: netcheck_mesh_peer_up{cluster="two",mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="pod",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="node",family="ipv4",source_node="a",target_node="c",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="pod",family="ipv4",source_node="a",target_node="c",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="node",family="ipv4",source_node="b",target_node="a",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="pod",family="ipv4",source_node="b",target_node="a",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="node",family="ipv4",source_node="b",target_node="c",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="pod",family="ipv4",source_node="b",target_node="c",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="node",family="ipv4",source_node="c",target_node="a",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="pod",family="ipv4",source_node="c",target_node="a",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="node",family="ipv4",source_node="c",target_node="b",protocol="tcp"}
+        values: 1x10
+      - series: netcheck_mesh_peer_up{cluster="two",mode="pod",family="ipv4",source_node="c",target_node="b",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="pod",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 0x10
+      - series: netcheck_mesh_peer_up{cluster="one",mode="node",family="ipv4",source_node="a",target_node="b",protocol="tcp"}
+        values: 1x10
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetcheckMeshDown
+        exp_alerts:
+          - exp_labels: {cluster: two, mode: pod, family: ipv4, severity: critical}
+            exp_annotations:
+              summary: Nodes cannot reach each other (pod, ipv4)
+              description: Check that firewalls and network policies allow the prober port between nodes.
+      - eval_time: 10m
+        alertname: NetcheckMeshPodPathDown
+        exp_alerts: *podPath

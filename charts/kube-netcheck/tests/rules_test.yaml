@@ -37,6 +37,46 @@ tests:
       alerts.groups.dns.enabled: false
     asserts:
       - hasDocuments: {count: 0}
+  - it: compares both modes with the global selector and custom severity
+    set:
+      dns.enabled: false
+      alerts.format: vmrule
+      alerts.selectors.global: cluster="test"
+      alerts.groups.mesh.rules.down.enabled: false
+      alerts.groups.mesh.rules.podPathDown.enabled: true
+      alerts.groups.mesh.rules.podPathDown.levels.warning: null
+      alerts.groups.mesh.rules.podPathDown.levels.page: {for: 2m}
+    asserts:
+      - contains:
+          path: spec.groups[0].rules
+          content:
+            alert: NetcheckMeshPodPathDown
+            for: 2m
+            labels: {severity: page}
+            expr: |-
+              max by (cluster, mode, family, source_node, target_node, protocol) (netcheck_mesh_peer_up{cluster="test",protocol=~"udp|tcp|http",mode="pod"}) == 0
+              and on (cluster, family, source_node, target_node, protocol) netcheck_mesh_peer_up{cluster="test",protocol=~"udp|tcp|http",mode="node"} == 1
+          any: true
+  - it: skips pod path comparison when only one mode probes the mesh
+    set:
+      dns.enabled: false
+      mesh.runIn: pod
+      alerts.groups.mesh.rules.podPathDown.enabled: true
+    asserts:
+      - notContains:
+          path: spec.groups[0].rules
+          content: {alert: NetcheckMeshPodPathDown}
+          any: true
+  - it: skips pod path comparison with a disabled mode
+    set:
+      dns.enabled: false
+      modes.pod.enabled: false
+      alerts.groups.mesh.rules.podPathDown.enabled: true
+    asserts:
+      - notContains:
+          path: spec.groups[0].rules
+          content: {alert: NetcheckMeshPodPathDown}
+          any: true
   - it: uses ping for pair diagnosis in an ICMP-only mesh
     set:
       dns.enabled: false
