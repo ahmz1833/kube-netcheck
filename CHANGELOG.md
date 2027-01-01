@@ -5,7 +5,6 @@
 
 ### Features
 
-* **alerts:** compare pod failures with successful node probes ([bd20f51](https://github.com/ahmz1833/kube-netcheck/commit/bd20f51cd49fb94edeefb1b604843e2e0f0eb826))
 * **alerts:** compare pod failures with successful node probes ([3a010b7](https://github.com/ahmz1833/kube-netcheck/commit/3a010b797debe357cbb9931085531abf226cabdd))
 
 
