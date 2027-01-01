@@ -323,6 +323,12 @@
                       "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
                       "required": ["enabled", "levels"]
                     },
+                    "podPathDown": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {"enabled": {"type": "boolean"}, "levels": {"$ref": "#/definitions/simpleLevels"}},
+                      "required": ["enabled", "levels"]
+                    },
                     "protocolDown": {
                       "type": "object",
                       "additionalProperties": false,
@@ -386,7 +392,7 @@
                       "required": ["enabled", "levels"]
                     }
                   },
-                  "required": ["down", "targetUnreachable", "sourceIsolated", "pairUnreachable", "protocolDown", "icmpDown", "packetLoss", "mtuBlackhole", "latencyAnomaly", "latencyCeiling", "bandwidthDrop", "bandwidthFloor"]
+                  "required": ["down", "targetUnreachable", "sourceIsolated", "pairUnreachable", "podPathDown", "protocolDown", "icmpDown", "packetLoss", "mtuBlackhole", "latencyAnomaly", "latencyCeiling", "bandwidthDrop", "bandwidthFloor"]
                 }
               },
               "required": ["enabled", "rules"]

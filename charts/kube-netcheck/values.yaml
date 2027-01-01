@@ -216,6 +216,9 @@ alerts:
         pairUnreachable: # suppressed while either alert above explains it
           enabled: true
           levels: {warning: {for: 5m}}
+        podPathDown: # pod probe fails while the same protocol works between the nodes
+          enabled: false
+          levels: {warning: {for: 5m}}
         protocolDown: # others still work
           enabled: true
           levels: {warning: {for: 10m}}

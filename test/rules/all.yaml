@@ -33,6 +33,8 @@ alerts:
   groups:
     mesh:
       rules:
+        podPathDown:
+          enabled: true
         bandwidthFloor:
           enabled: true
         latencyCeiling:
