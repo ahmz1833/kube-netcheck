@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/ahmz1833/kube-netcheck/compare/v0.2.0...v0.3.0) (2027-01-01)
+
+
+### Features
+
+* **alerts:** compare pod failures with successful node probes ([bd20f51](https://github.com/ahmz1833/kube-netcheck/commit/bd20f51cd49fb94edeefb1b604843e2e0f0eb826))
+* **alerts:** compare pod failures with successful node probes ([3a010b7](https://github.com/ahmz1833/kube-netcheck/commit/3a010b797debe357cbb9931085531abf226cabdd))
+
+
+### Fixes
+
+* **alerts:** suppress pod path warnings during mesh outages ([9278f45](https://github.com/ahmz1833/kube-netcheck/commit/9278f4553a0001c68f051b1cf12f7441fe419314))
+* **chart:** accept reused values without podPathDown ([82de0e4](https://github.com/ahmz1833/kube-netcheck/commit/82de0e4de4285979cd6c2c37301ababb1ada31b6))
+
 ## [0.2.0](https://github.com/ahmz1833/kube-netcheck/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
