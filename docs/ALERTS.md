@@ -43,5 +43,6 @@ The chart emits PrometheusRule or VMRule objects when `alerts.enabled` is true. 
 Enable `alerts.groups.mesh.rules.podPathDown.enabled` with both modes enabled and
 `mesh.runIn: both`. The default warning waits five minutes. Missing measurements
 on either path do not qualify. The rule ignores ICMP unless it is the only protocol.
-It can fire alongside aggregate outage alerts, once per affected direction, protocol
-and IP family. Use a shared `cluster` label when evaluating multiple clusters together.
+The mesh-wide outage condition suppresses these per-path alerts in the affected
+cluster, mode and IP family. With the mesh-wide rule disabled, each failing direction
+and protocol can alert independently. Use a shared `cluster` label when evaluating multiple clusters together.

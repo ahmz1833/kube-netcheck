@@ -43,7 +43,7 @@
       {{- $pods := include "netcheck.metric" (list $ "netcheck_mesh_peer_up" $filter "mode=\"pod\"") -}}
       {{- $nodes := include "netcheck.metric" (list $ "netcheck_mesh_peer_up" $filter "mode=\"node\"") -}}
       {{- $expr := printf "max by (%s, protocol) (%s) == 0\nand on (cluster, family, source_node, target_node, protocol) %s == 1" $pair $pods $nodes -}}
-      {{- include "netcheck.add" (concat $args (list $expr (printf "{{ $labels.protocol }} failed %s while the node probe succeeded" $path) "Check pod routing, network policies and path MTU.")) -}}
+      {{- include "netcheck.add" (concat $args (list (print $expr $meshDown) (printf "{{ $labels.protocol }} failed %s while the node probe succeeded" $path) "Check pod routing, network policies and path MTU.")) -}}
     {{- else if and (eq $key "protocolDown") (gt (len $protocols) 1) -}}
       {{- $expr := printf "%s == 0 and on (%s) %s == 1" $up $pair $working -}}
       {{- include "netcheck.add" (concat $args (list $expr (printf "{{ $labels.protocol }} failed %s" $path) "Other protocols work. Check protocol-specific filtering.")) -}}

@@ -42,6 +42,7 @@ tests:
       dns.enabled: false
       alerts.format: vmrule
       alerts.selectors.global: cluster="test"
+      alerts.groups.mesh.rules.down.enabled: false
       alerts.groups.mesh.rules.podPathDown.enabled: true
       alerts.groups.mesh.rules.podPathDown.levels.warning: null
       alerts.groups.mesh.rules.podPathDown.levels.page: {for: 2m}
